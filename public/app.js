@@ -106,7 +106,7 @@ async function detail(id) {
         <p style="white-space:pre-wrap">${esc(l.description)}</p>
         ${l.is_demo ? '<p class="muted">ده إعلان تجريبي للعرض بس. عندك سلعة للبيع؟ انشرها وخلي الزبائن يكلموك واتساب.</p>' : `<p><strong>البائع:</strong> ${esc(l.seller_name)}</p>`}
         <div class="row">
-          ${l.is_demo ? '<a class="btn" href="#/post">➕ انشر إعلانك مجاناً</a>' : `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
+          ${l.is_demo ? '<a class="btn" href="/post.html">➕ انشر إعلانك مجاناً</a>' : `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
           <a class="btn ghost" href="tel:+${esc(l.whatsapp)}">📞 اتصال</a>`}
           <button class="btn ghost" data-fav="${l.id}">${favs().includes(l.id) ? '❤️ في المفضلة' : '🤍 المفضلة'}</button>
         </div>

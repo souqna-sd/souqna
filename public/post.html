@@ -1,0 +1,19 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>أنشر إعلانك | سوقنا</title>
+<style>body{font-family:system-ui,sans-serif;background:#eef6fd;margin:0;padding:16px;color:#1b2b3f}form{background:#fff;border-radius:18px;padding:18px;max-width:640px;margin:auto}label{display:block;margin:14px 0 6px;font-weight:700}input,select,textarea{width:100%;box-sizing:border-box;padding:13px;border:1px solid #d7e5f2;border-radius:14px;font-size:16px}button{width:100%;margin-top:18px;padding:15px;border:0;border-radius:999px;background:#1e9df1;color:#fff;font-size:18px;font-weight:800}#msg{text-align:center;font-weight:700}</style></head>
+<body><h1 style="text-align:center">📢 أنشر إعلانك مجاناً</h1>
+<form id="f">
+<label>عنوان الإعلان *</label><input name="title" required minlength="5" maxlength="120" placeholder="مثال: تويوتا هايلوكس 2020">
+<label>القسم *</label><select name="category"><option value="cars">🚗 سيارات</option><option value="phones">📱 هواتف</option><option value="realestate">🏠 عقارات</option><option value="furniture">🛋️ أثاث</option><option value="electronics">🔌 إلكترونيات</option><option value="jobs">💼 وظائف</option><option value="services">🛠️ خدمات</option><option value="animals">🐐 حيوانات</option><option value="other">📦 أخرى</option></select>
+<label>المدينة *</label><select name="city"><option>الخرطوم</option><option>أم درمان</option><option>بحري</option><option>بورتسودان</option><option>ود مدني</option><option>الأبيض</option><option>كسلا</option><option>القضارف</option><option>نيالا</option><option>الفاشر</option><option>عطبرة</option><option>دنقلا</option><option>سنار</option><option>كوستي</option><option>أخرى</option></select>
+<label>السعر بالجنيه *</label><input name="price" type="number" min="0" required>
+<label>وصف السلعة</label><textarea name="description" rows="4" maxlength="2000"></textarea>
+<label>اسمك *</label><input name="seller_name" required maxlength="60">
+<label>رقم الواتساب *</label><input name="whatsapp" required inputmode="tel" placeholder="09xxxxxxxx">
+<label>صورة السلعة (اختياري)</label><input name="photo" type="file" accept="image/*">
+<input name="website" style="display:none" tabindex="-1" autocomplete="off">
+<button type="submit">إرسال الإعلان للمراجعة</button><p id="msg"></p>
+</form>
+<script>
+function compress(file){return new Promise(function(res,rej){var img=new Image();img.onload=function(){var s=Math.min(1,1200/Math.max(img.width,img.height));var c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(function(b){if(!b)return rej(new Error('صورة'));var r=new FileReader();r.onload=function(){res(r.result)};r.readAsDataURL(b)},'image/jpeg',0.8)};img.onerror=rej;img.src=URL.createObjectURL(file)})}
+document.getElementById('f').onsubmit=async function(e){e.preventDefault();var msg=document.getElementById('msg');msg.textContent='جاري إرسال الإعلان…';var f=new FormData(e.target);try{var image_url='';var photo=f.get('photo');if(photo&&photo.size)image_url=await compress(photo);var r=await fetch('/api/listings',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:f.get('title'),category:f.get('category'),city:f.get('city'),price:Number(f.get('price')),description:f.get('description'),seller_name:f.get('seller_name'),whatsapp:f.get('whatsapp'),image_url:image_url,website:f.get('website')})});var d=await r.json();if(!r.ok)throw new Error(d.error||'حصل خطأ');msg.textContent='✅ وصلنا إعلانك، حيتراجع ويظهر بعد الاعتماد.';e.target.reset()}catch(err){msg.textContent='⚠️ '+err.message}};
+</script></body></html>

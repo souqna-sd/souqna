@@ -65,7 +65,7 @@ form.card{flex-direction:column;min-height:0}form.card input{width:100%;box-sizi
   <nav>
     <a href="#/">الرئيسية</a>
     <a href="#/favorites">المفضلة</a>
-    <a class="btn small" href="#/post">+ أنشر إعلان</a>
+    <a class="btn small" href="/post.html">+ أنشر إعلان</a>
   </nav>
 </header>
 <div class="safety">⚠️ تنبيه أمان: ما تحوّل أي قروش قبل ما تشوف السلعة بنفسك وتقابل البائع في مكان عام.</div>
@@ -184,7 +184,7 @@ async function detail(id) {
         <p style="white-space:pre-wrap">${esc(l.description)}</p>
         ${l.is_demo ? '<p class="muted">ده إعلان تجريبي للعرض بس. عندك سلعة للبيع؟ انشرها وخلي الزبائن يكلموك واتساب.</p>' : `<p><strong>البائع:</strong> ${esc(l.seller_name)}</p>`}
         <div class="row">
-          ${l.is_demo ? '<a class="btn" href="#/post">➕ انشر إعلانك مجاناً</a>' : `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
+          ${l.is_demo ? '<a class="btn" href="/post.html">➕ انشر إعلانك مجاناً</a>' : `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
           <a class="btn ghost" href="tel:+${esc(l.whatsapp)}">📞 اتصال</a>`}
           <button class="btn ghost" data-fav="${l.id}">${favs().includes(l.id) ? '❤️ في المفضلة' : '🤍 المفضلة'}</button>
         </div>
