@@ -164,7 +164,9 @@ async function serveImage(env, key) {
   }
   const row = await env.DB.prepare('SELECT content_type,data FROM images WHERE key=?').bind(key).first().catch(() => null);
   if (!row) return err('الصورة غير موجودة', 404);
-  return new Response(row.data, { headers: headers(row.content_type) });
+  // D1 يرجّع BLOB كمصفوفة أرقام، لازم تتحول لبايتات قبل الإرسال
+  const bytes = Array.isArray(row.data) ? Uint8Array.from(row.data) : row.data;
+  return new Response(bytes, { headers: headers(row.content_type) });
 }
 
 async function admin(request, env, parts) {
