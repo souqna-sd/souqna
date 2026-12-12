@@ -26,7 +26,7 @@ function isAdmin(request, env) {
   return diff === 0;
 }
 
-const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,is_demo,is_verified_seller,created_at';
+const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,is_demo,is_verified_seller,created_at,featured_until';
 
 // إشعار تلغرام لصاحب الموقع عند وصول إعلان أو بلاغ جديد.
 // يحتاج سرّين في إعدادات Cloudflare: TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID.
@@ -58,7 +58,7 @@ async function listListings(request, env) {
   if (Number.isFinite(max)) { where.push('price<=?'); args.push(max); }
   const limit = Math.min(60, Math.max(1, parseInt(u.searchParams.get('limit') || '40', 10) || 40));
   const { results } = await env.DB.prepare(
-    `SELECT ${PUBLIC_FIELDS} FROM listings WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`
+    `SELECT ${PUBLIC_FIELDS} FROM listings WHERE ${where.join(' AND ')} ORDER BY (featured_until IS NOT NULL AND featured_until > datetime('now')) DESC, created_at DESC, id DESC LIMIT ?`
   ).bind(...args, limit).all();
   return json({ listings: results });
 }
@@ -186,7 +186,15 @@ async function admin(request, env, parts) {
     ).all();
     return json({ reports: results });
   }
-  const m = parts[1] === 'listings' && /^(\d+)$/.test(parts[2] || '') && ['approve','reject'].includes(parts[3]);
+  const m = parts[1] === 'listings' && /^(\d+)$/.test(parts[2] || '') && ['approve','reject','feature','unfeature'].includes(parts[3]);
+  if (request.method === 'POST' && m && (parts[3] === 'feature' || parts[3] === 'unfeature')) {
+    const days = Math.min(90, Math.max(1, parseInt(new URL(request.url).searchParams.get('days') || '7', 10) || 7));
+    await env.DB.prepare(parts[3] === 'feature'
+      ? "UPDATE listings SET featured_until=datetime('now', '+' || ? || ' days') WHERE id=?"
+      : 'UPDATE listings SET featured_until=NULL WHERE id=?')
+      .bind(...(parts[3] === 'feature' ? [days, Number(parts[2])] : [Number(parts[2])])).run();
+    return json({ ok: true, featured: parts[3] === 'feature', days });
+  }
   if (request.method === 'POST' && m) {
     const status = parts[3] === 'approve' ? 'approved' : 'rejected';
     await env.DB.prepare("UPDATE listings SET status=?, approved_at=CASE WHEN ?='approved' THEN datetime('now') ELSE approved_at END WHERE id=?")
