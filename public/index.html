@@ -242,7 +242,7 @@ function compressImage(file) {
 function post() {
   app.innerHTML = `<h1>📢 أنشر إعلانك مجاناً</h1>
   <p class="muted">إعلانك حيتراجع أولاً للتأكد منه، وبعدها يظهر للناس. المراجعة دي لحمايتك وحماية المشترين من النصب.</p>
-  <form class="card" id="postForm">
+  <form id="postForm" style="background:#fff;border-radius:18px;padding:18px;display:block;box-shadow:0 4px 16px rgba(27,43,63,.08)">
     <label>عنوان الإعلان *</label><input name="title" required minlength="5" maxlength="120" placeholder="مثال: تويوتا هايلوكس 2020 دبل كابينة">
     <label>القسم *</label><select name="category" required>${CATS.slice(1).map(([k,n,i]) => `<option value="${k}">${i} ${n}</option>`).join('')}</select>
     <label>المدينة *</label><select name="city" required>${CITIES.map(c => `<option>${c}</option>`).join('')}</select>
@@ -287,7 +287,7 @@ function post() {
 function admin() {
   const token = sessionStorage.getItem('souqna_admin') || '';
   app.innerHTML = `<h1>🛡️ إدارة سوقنا</h1>
-    <form class="card" id="adminLogin" style="padding:18px">
+    <form id="adminLogin" style="background:#fff;border-radius:18px;padding:18px;display:block">
       <label>رمز الإدارة (ADMIN_TOKEN)</label>
       <input id="adminToken" type="password" value="${esc(token)}" autocomplete="current-password">
       <p><button class="btn" type="submit">دخول</button></p>
