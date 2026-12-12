@@ -1,0 +1,264 @@
+'use strict';
+const CATS = [
+  ['all','الكل','🛒'],['cars','سيارات','🚗'],['phones','هواتف','📱'],
+  ['realestate','عقارات','🏠'],['furniture','أثاث','🛋️'],['electronics','إلكترونيات','🔌'],
+  ['jobs','وظائف','💼'],['services','خدمات','🛠️'],['animals','حيوانات','🐐'],['other','أخرى','📦']
+];
+const CITIES = ['الخرطوم','أم درمان','بحري','بورتسودان','ود مدني','الأبيض','كسلا','القضارف','نيالا','الفاشر','عطبرة','دنقلا','سنار','كوستي','أخرى'];
+const catName = k => (CATS.find(c => c[0] === k) || [])[1] || k;
+const catIcon = k => (CATS.find(c => c[0] === k) || [])[2] || '📦';
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => Number(n || 0).toLocaleString('en-US') + ' جنيه';
+const favs = () => JSON.parse(localStorage.getItem('souqna_favs') || '[]');
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); }
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'content-type': 'application/json', ...(opts.headers || {}) }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'حصل خطأ، حاول مرة أخرى');
+  return data;
+}
+function card(l) {
+  const fav = favs().includes(l.id);
+  return `<article class="card">
+    <a href="#/listing/${l.id}">${l.image_url ? `<img loading="lazy" src="${esc(l.image_url)}" alt="">` : `<div class="ph">${catIcon(l.category)}</div>`}</a>
+    <div class="body">
+      <a href="#/listing/${l.id}"><strong>${esc(l.title)}</strong></a>
+      <span class="price">${money(l.price)}</span>
+      <span class="muted">📍 ${esc(l.city)} · ${catName(l.category)}</span>
+      <span>${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
+      <button class="fav" data-fav="${l.id}" aria-label="المفضلة">${fav ? '❤️' : '🤍'}</button>
+    </div></article>`;
+}
+function bindFavs(root = document) {
+  root.querySelectorAll('[data-fav]').forEach(b => b.onclick = () => {
+    const id = Number(b.dataset.fav); let f = favs();
+    f = f.includes(id) ? f.filter(x => x !== id) : [...f, id];
+    localStorage.setItem('souqna_favs', JSON.stringify(f));
+    b.textContent = f.includes(id) ? '❤️' : '🤍';
+    toast(f.includes(id) ? 'اتحفظ في المفضلة' : 'اتشال من المفضلة');
+  });
+}
+
+async function home() {
+  const state = { category: 'all', city: '', q: '', min: '', max: '' };
+  app.innerHTML = `
+    <section class="hero"><h1>سوقنا 🇸🇩</h1><p>بيع واشتري في السودان، وتواصل مع البائع مباشرة عبر واتساب</p></section>
+    <div class="search">
+      <input id="q" type="search" placeholder="🔍 ابحث: شاص، آيفون، شقة…">
+      <select id="city"><option value="">كل المدن</option>${CITIES.map(c => `<option>${c}</option>`).join('')}</select>
+      <input id="min" type="number" min="0" placeholder="أقل سعر">
+      <input id="max" type="number" min="0" placeholder="أعلى سعر">
+    </div>
+    <div class="cats">${CATS.map(([k, n, i]) => `<button class="cat ${k === 'all' ? 'active' : ''}" data-cat="${k}">${i} ${n}</button>`).join('')}</div>
+    <div id="results"><p class="muted center">جاري تحميل الإعلانات…</p></div>`;
+  async function load() {
+    const p = new URLSearchParams();
+    if (state.category !== 'all') p.set('category', state.category);
+    if (state.city) p.set('city', state.city);
+    if (state.q) p.set('q', state.q);
+    if (state.min) p.set('min', state.min);
+    if (state.max) p.set('max', state.max);
+    const box = document.getElementById('results');
+    try {
+      const { listings } = await api('/api/listings?' + p);
+      box.innerHTML = listings.length ? `<div class="grid">${listings.map(card).join('')}</div>`
+        : '<p class="center muted">ما في إعلانات مطابقة. جرّب كلمة تانية، أو كن أول من ينشر في القسم ده.</p>';
+      bindFavs(box);
+    } catch (e) { box.innerHTML = `<p class="center">⚠️ ${esc(e.message)}</p>`; }
+  }
+  let timer;
+  const onInput = () => { clearTimeout(timer); timer = setTimeout(() => {
+    state.q = document.getElementById('q').value.trim();
+    state.city = document.getElementById('city').value;
+    state.min = document.getElementById('min').value;
+    state.max = document.getElementById('max').value;
+    load();
+  }, 350); };
+  ['q','city','min','max'].forEach(id => document.getElementById(id).addEventListener('input', onInput));
+  app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
+    app.querySelectorAll('.cat').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); state.category = b.dataset.cat; load();
+  });
+  load();
+}
+
+async function detail(id) {
+  app.innerHTML = '<p class="muted center">جاري التحميل…</p>';
+  try {
+    const { listing: l } = await api('/api/listings/' + id);
+    const wa = `https://wa.me/${l.whatsapp}?text=${encodeURIComponent('سلام، شفت إعلانك في سوقنا: ' + l.title + '، هل لسه متوفر؟')}`;
+    app.innerHTML = `<article class="detail">
+      ${l.image_url ? `<img src="${esc(l.image_url)}" alt="">` : `<div class="ph">${catIcon(l.category)}</div>`}
+      <div class="body">
+        <h1>${esc(l.title)}</h1>
+        <p class="price" style="font-size:26px">${money(l.price)}</p>
+        <p class="muted">📍 ${esc(l.city)} · ${catName(l.category)} · نُشر ${esc(String(l.created_at).slice(0,10))}</p>
+        <p>${l.is_demo ? '<span class="badge demo">إعلان تجريبي للعرض</span>' : ''} ${l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</p>
+        <p style="white-space:pre-wrap">${esc(l.description)}</p>
+        <p><strong>البائع:</strong> ${esc(l.seller_name)}</p>
+        <div class="row">
+          <a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
+          <a class="btn ghost" href="tel:+${esc(l.whatsapp)}">📞 اتصال</a>
+          <button class="btn ghost" data-fav="${l.id}">${favs().includes(l.id) ? '❤️ في المفضلة' : '🤍 المفضلة'}</button>
+        </div>
+        <p class="safety" style="border-radius:12px;margin-top:14px">⚠️ قابل البائع في مكان عام، عاين السلعة بنفسك، وما تحوّل قروش مقدماً أبداً.</p>
+        <p><button class="btn ghost" id="reportBtn">🚩 بلّغ عن هذا الإعلان</button></p>
+        <form id="reportForm" hidden>
+          <label>سبب البلاغ</label>
+          <select id="reportReason"><option>يبدو احتيالاً</option><option>سعر أو وصف مضلل</option><option>سلعة ممنوعة</option><option>إعلان مكرر</option><option>سبب آخر</option></select>
+          <label>تفاصيل إضافية (اختياري)</label><textarea id="reportDetails" rows="3"></textarea>
+          <p><button class="btn red" type="submit">إرسال البلاغ</button></p>
+        </form>
+      </div></article>`;
+    bindFavs(app);
+    document.getElementById('reportBtn').onclick = () => { document.getElementById('reportForm').hidden = false; };
+    document.getElementById('reportForm').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const r = await api(`/api/listings/${id}/report`, { method: 'POST', body: JSON.stringify({
+          reason: document.getElementById('reportReason').value,
+          details: document.getElementById('reportDetails').value }) });
+        toast(r.message); e.target.hidden = true;
+      } catch (err) { toast(err.message); }
+    };
+  } catch (e) { app.innerHTML = `<p class="center">⚠️ ${esc(e.message)}</p><p class="center"><a href="#/">رجوع للرئيسية</a></p>`; }
+}
+
+async function favorites() {
+  const ids = favs();
+  app.innerHTML = '<h1>❤️ المفضلة</h1><div id="results"><p class="muted center">جاري التحميل…</p></div>';
+  if (!ids.length) { document.getElementById('results').innerHTML = '<p class="center muted">لسه ما حفظت أي إعلان. اضغط 🤍 على أي إعلان يعجبك.</p>'; return; }
+  const items = [];
+  for (const id of ids) { try { items.push((await api('/api/listings/' + id)).listing); } catch {} }
+  const box = document.getElementById('results');
+  box.innerHTML = items.length ? `<div class="grid">${items.map(card).join('')}</div>` : '<p class="center muted">الإعلانات المحفوظة ما عادت متوفرة.</p>';
+  bindFavs(box);
+}
+
+// ضغط الصورة في تلفون المستخدم قبل الرفع لتوفير التخزين والنت
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => b ? resolve(b) : reject(new Error('تعذر ضغط الصورة')), 'image/jpeg', 0.8);
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function post() {
+  app.innerHTML = `<h1>📢 أنشر إعلانك مجاناً</h1>
+  <p class="muted">إعلانك حيتراجع أولاً للتأكد منه، وبعدها يظهر للناس. المراجعة دي لحمايتك وحماية المشترين من النصب.</p>
+  <form class="card" id="postForm">
+    <label>عنوان الإعلان *</label><input name="title" required minlength="5" maxlength="120" placeholder="مثال: تويوتا هايلوكس 2020 دبل كابينة">
+    <label>القسم *</label><select name="category" required>${CATS.slice(1).map(([k,n,i]) => `<option value="${k}">${i} ${n}</option>`).join('')}</select>
+    <label>المدينة *</label><select name="city" required>${CITIES.map(c => `<option>${c}</option>`).join('')}</select>
+    <label>السعر بالجنيه السوداني *</label><input name="price" type="number" min="0" required placeholder="مثال: 1500000">
+    <label>وصف السلعة</label><textarea name="description" rows="5" maxlength="2000" placeholder="الحالة، الموديل، أي عيوب، مكان المعاينة…"></textarea>
+    <label>اسمك *</label><input name="seller_name" required minlength="2" maxlength="60">
+    <label>رقم الواتساب *</label><input name="whatsapp" required inputmode="tel" placeholder="09xxxxxxxx">
+    <label>صورة السلعة (اختياري، تُضغط تلقائياً)</label><input name="image" type="file" accept="image/*">
+    <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+    <button class="btn" type="submit">إرسال الإعلان للمراجعة</button>
+    <p class="muted" id="postMsg"></p>
+  </form>`;
+  document.getElementById('postForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target), msg = document.getElementById('postMsg');
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+      let image_url = null;
+      const file = f.get('image');
+      if (file && file.size) {
+        msg.textContent = 'جاري ضغط الصورة ورفعها…';
+        const blob = await compressImage(file);
+        const up = new FormData(); up.append('image', blob, 'photo.jpg');
+        const r = await fetch('/api/upload', { method: 'POST', body: up });
+        const data = await r.json().catch(() => ({}));
+        if (r.ok) image_url = data.url;
+        else toast(data.error || 'تعذر رفع الصورة، سيُنشر الإعلان بدونها');
+      }
+      msg.textContent = 'جاري إرسال الإعلان…';
+      const r = await api('/api/listings', { method: 'POST', body: JSON.stringify({
+        title: f.get('title'), category: f.get('category'), city: f.get('city'),
+        price: Number(f.get('price')), description: f.get('description'),
+        seller_name: f.get('seller_name'), whatsapp: f.get('whatsapp'),
+        image_url, website: f.get('website') }) });
+      app.innerHTML = `<div class="detail"><div class="body center">
+        <h1>✅ وصلنا إعلانك</h1><p>${esc(r.message)}</p>
+        <p><a class="btn" href="#/">تصفح الإعلانات</a></p></div></div>`;
+    } catch (err) { msg.textContent = '⚠️ ' + err.message; btn.disabled = false; }
+  };
+}
+
+function admin() {
+  const token = sessionStorage.getItem('souqna_admin') || '';
+  app.innerHTML = `<h1>🛡️ إدارة سوقنا</h1>
+    <form class="card" id="adminLogin" style="padding:18px">
+      <label>رمز الإدارة (ADMIN_TOKEN)</label>
+      <input id="adminToken" type="password" value="${esc(token)}" autocomplete="current-password">
+      <p><button class="btn" type="submit">دخول</button></p>
+      <p class="muted">الرمز يُحفظ في جلسة المتصفح دي بس، وما بيتبعت لأي مكان غير موقعك.</p>
+    </form>
+    <div id="adminBox"></div>`;
+  document.getElementById('adminLogin').onsubmit = async e => {
+    e.preventDefault();
+    sessionStorage.setItem('souqna_admin', document.getElementById('adminToken').value.trim());
+    loadAdmin();
+  };
+  async function loadAdmin() {
+    const box = document.getElementById('adminBox');
+    const headers = { authorization: 'Bearer ' + sessionStorage.getItem('souqna_admin') };
+    box.innerHTML = '<p class="muted center">جاري التحميل…</p>';
+    try {
+      const [pending, reports] = await Promise.all([
+        api('/api/admin/listings?status=pending', { headers }),
+        api('/api/admin/reports', { headers })
+      ]);
+      box.innerHTML = `<h2>⏳ إعلانات بانتظار المراجعة (${pending.listings.length})</h2>` +
+        (pending.listings.length ? pending.listings.map(l => `<div class="admin-item">
+          <strong>${esc(l.title)}</strong> — ${money(l.price)} · 📍 ${esc(l.city)} · ${catName(l.category)}<br>
+          <span class="muted">${esc(l.description)}</span><br>
+          البائع: ${esc(l.seller_name)} · واتساب: <a target="_blank" rel="noopener" href="https://wa.me/${esc(l.whatsapp)}">${esc(l.whatsapp)}</a>
+          ${l.image_url ? `<br><img src="${esc(l.image_url)}" style="max-width:220px;border-radius:10px;margin-top:8px" alt="">` : ''}
+          <div class="row" style="margin-top:10px">
+            <button class="btn" data-approve="${l.id}">✔ اعتماد ونشر</button>
+            <button class="btn red" data-reject="${l.id}">✖ رفض</button>
+          </div></div>`).join('') : '<p class="muted">ما في إعلانات منتظرة. 🎉</p>') +
+        `<h2>🚩 البلاغات (${reports.reports.length})</h2>` +
+        (reports.reports.length ? reports.reports.map(r => `<div class="admin-item">
+          <strong>${esc(r.reason)}</strong> — على إعلان: <a href="#/listing/${r.listing_id}">${esc(r.listing_title)}</a><br>
+          <span class="muted">${esc(r.details)} · ${esc(String(r.created_at).slice(0,16))}</span></div>`).join('')
+          : '<p class="muted">ما في بلاغات.</p>');
+      box.querySelectorAll('[data-approve],[data-reject]').forEach(b => b.onclick = async () => {
+        const id = b.dataset.approve || b.dataset.reject;
+        const action = b.dataset.approve ? 'approve' : 'reject';
+        try {
+          await api(`/api/admin/listings/${id}/${action}`, { method: 'POST', headers });
+          toast(action === 'approve' ? 'تم نشر الإعلان' : 'تم رفض الإعلان');
+          loadAdmin();
+        } catch (err) { toast(err.message); }
+      });
+    } catch (err) { box.innerHTML = `<p class="center">⚠️ ${esc(err.message)}</p>`; }
+  }
+  if (token) loadAdmin();
+}
+
+function route() {
+  const hash = location.hash || '#/';
+  const m = hash.match(/^#\/listing\/(\d+)$/);
+  if (m) return detail(m[1]);
+  if (hash === '#/post') return post();
+  if (hash === '#/favorites') return favorites();
+  if (hash === '#/admin') return admin();
+  return home();
+}
+window.addEventListener('hashchange', route);
+route();
