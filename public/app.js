@@ -34,7 +34,7 @@ function card(l) {
       <span class="price">${money(l.price)}</span>
       <span class="muted">📍 ${esc(l.city)} · ${timeAgo(l.created_at)}</span>
       <span class="muted seller">👤 ${esc(l.seller_name)}</span>
-      <span>${l.featured_until && new Date(l.featured_until.replace(' ','T')+'Z') > new Date() ? '<span class="badge featured">⭐ مميز</span>' : ''} ${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
+      <span>${l.featured_until && new Date(l.featured_until.replace(' ','T')+'Z') > new Date() ? '<span class="badge featured">⭐ مميز</span>' : ''} ${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${!l.is_demo && l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
       <button class="fav" data-fav="${l.id}" aria-label="المفضلة">${fav ? '❤️' : '🤍'}</button>
     </div></article>`;
 }
@@ -102,12 +102,12 @@ async function detail(id) {
         <h1>${esc(l.title)}</h1>
         <p class="price" style="font-size:26px">${money(l.price)}</p>
         <p class="muted">📍 ${esc(l.city)} · ${catName(l.category)} · نُشر ${esc(String(l.created_at).slice(0,10))}</p>
-        <p>${l.is_demo ? '<span class="badge demo">إعلان تجريبي للعرض</span>' : ''} ${l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</p>
+        <p>${l.is_demo ? '<span class="badge demo">إعلان تجريبي للعرض</span>' : ''} ${!l.is_demo && l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</p>
         <p style="white-space:pre-wrap">${esc(l.description)}</p>
-        <p><strong>البائع:</strong> ${esc(l.seller_name)}</p>
+        ${l.is_demo ? '<p class="muted">ده إعلان تجريبي للعرض بس. عندك سلعة للبيع؟ انشرها وخلي الزبائن يكلموك واتساب.</p>' : `<p><strong>البائع:</strong> ${esc(l.seller_name)}</p>`}
         <div class="row">
-          <a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
-          <a class="btn ghost" href="tel:+${esc(l.whatsapp)}">📞 اتصال</a>
+          ${l.is_demo ? '<a class="btn" href="#/post">➕ انشر إعلانك مجاناً</a>' : `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
+          <a class="btn ghost" href="tel:+${esc(l.whatsapp)}">📞 اتصال</a>`}
           <button class="btn ghost" data-fav="${l.id}">${favs().includes(l.id) ? '❤️ في المفضلة' : '🤍 المفضلة'}</button>
         </div>
         <p class="safety" style="border-radius:12px;margin-top:14px">⚠️ قابل البائع في مكان عام، عاين السلعة بنفسك، وما تحوّل قروش مقدماً أبداً.</p>
