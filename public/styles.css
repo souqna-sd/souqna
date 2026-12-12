@@ -13,11 +13,11 @@ input,select,textarea{width:100%;padding:12px 16px;border:1px solid var(--line);
 .cats{display:flex;gap:8px;overflow-x:auto;padding:6px 0 12px;scrollbar-width:none}
 .cat{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;cursor:pointer;font:inherit}
 .cat.active{background:var(--green);color:#fff;border-color:var(--green)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:12px}
-.card{background:var(--card);border:0;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 4px 16px rgba(27,43,63,.08)}
-.card img,.ph{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.grid{display:flex;flex-direction:column;gap:0;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 4px 16px rgba(27,43,63,.08)}
+.card{background:var(--card);border:0;border-bottom:1px solid var(--line);border-radius:0;overflow:hidden;display:flex;flex-direction:row;align-items:stretch;min-height:118px}.card:last-child{border-bottom:0}.card>a{flex:0 0 132px}
+.card img,.ph{width:132px;height:100%;min-height:118px;object-fit:cover;display:block}
 .ph{display:grid;place-items:center;font-size:56px;background:linear-gradient(135deg,#e6f4fe,#fff3d6)}
-.card .body{padding:10px 12px;display:flex;flex-direction:column;gap:2px;flex:1}
+.card .body{padding:12px 14px;display:flex;flex-direction:column;gap:3px;flex:1;position:relative}.card .body strong{font-size:17px;color:var(--text)}.card .fav{position:absolute;inset-inline-end:10px;bottom:8px}
 .price{color:var(--green);font-weight:800;font-size:18px}
 .muted{color:var(--muted);font-size:14px}.center{text-align:center}
 .badge{display:inline-block;background:#e6f4fe;color:var(--dark);border-radius:999px;padding:1px 8px;font-size:12px}
@@ -36,4 +36,4 @@ label{font-weight:700;font-size:14px}
 #toast.show{opacity:1}
 footer{text-align:center;padding:24px 14px;border-top:1px solid var(--line);background:#fff}
 .admin-item{background:#fff;border:0;border-radius:16px;padding:12px;margin-bottom:10px;box-shadow:0 3px 12px rgba(27,43,63,.07)}
-@media(min-width:700px){.search{grid-template-columns:2fr 1fr 1fr 1fr}.filters{grid-template-columns:1fr 1fr}.grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}}
+@media(min-width:700px){.search{grid-template-columns:2fr 1fr 1fr 1fr}.filters{grid-template-columns:1fr 1fr}.card>a{flex-basis:190px}.card img,.ph{width:190px;min-height:140px}}

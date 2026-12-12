@@ -18,6 +18,13 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(data.error || 'حصل خطأ، حاول مرة أخرى');
   return data;
 }
+function timeAgo(ts) {
+  const d = new Date(String(ts || '').replace(' ', 'T') + 'Z');
+  const m = Math.max(1, Math.round((Date.now() - d.getTime()) / 60000));
+  if (m < 60) return 'قبل ' + m + ' دقيقة';
+  const h = Math.round(m / 60); if (h < 24) return 'قبل ' + h + ' ساعة';
+  const days = Math.round(h / 24); return days === 1 ? 'قبل يوم' : 'قبل ' + days + ' أيام';
+}
 function card(l) {
   const fav = favs().includes(l.id);
   return `<article class="card">
@@ -25,7 +32,8 @@ function card(l) {
     <div class="body">
       <a href="#/listing/${l.id}"><strong>${esc(l.title)}</strong></a>
       <span class="price">${money(l.price)}</span>
-      <span class="muted">📍 ${esc(l.city)} · ${catName(l.category)}</span>
+      <span class="muted">📍 ${esc(l.city)} · ${timeAgo(l.created_at)}</span>
+      <span class="muted seller">👤 ${esc(l.seller_name)}</span>
       <span>${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
       <button class="fav" data-fav="${l.id}" aria-label="المفضلة">${fav ? '❤️' : '🤍'}</button>
     </div></article>`;
