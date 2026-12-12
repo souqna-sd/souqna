@@ -28,6 +28,21 @@ function isAdmin(request, env) {
 
 const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,is_demo,is_verified_seller,created_at';
 
+// إشعار تلغرام لصاحب الموقع عند وصول إعلان أو بلاغ جديد.
+// يحتاج سرّين في إعدادات Cloudflare: TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID.
+// لو ما اتعيّنوا، الموقع بيشتغل عادي بدون إشعارات.
+export async function notifyTelegram(env, text) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: true })
+    });
+    return r.ok;
+  } catch { return false; }
+}
+
 async function listListings(request, env) {
   const u = new URL(request.url);
   const where = ["status='approved'"], args = [];
@@ -57,7 +72,7 @@ async function getListing(request, env, id) {
   return json({ listing: row });
 }
 
-async function createListing(request, env) {
+async function createListing(request, env, ctx) {
   let body;
   try { body = await request.json(); } catch { return err('بيانات غير صحيحة'); }
   if (body.website) return err('طلب مرفوض'); // honeypot ضد البوتات
@@ -81,10 +96,14 @@ async function createListing(request, env) {
     `INSERT INTO listings (title,category,city,price,description,seller_name,whatsapp,image_url,status)
      VALUES (?,?,?,?,?,?,?,?,'pending')`
   ).bind(title, category, city, price, description, seller, whatsapp, imageUrl).run();
+  const origin = new URL(request.url).origin;
+  const note = notifyTelegram(env,
+    `📢 إعلان جديد بانتظار المراجعة في سوقنا\n\n${title}\n💰 ${price.toLocaleString('en-US')} جنيه · 📍 ${city}\n👤 ${seller} · واتساب ${whatsapp}\n\nراجعه واعتمده من هنا:\n${origin}/#/admin`);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
   return json({ ok: true, id: res.meta.last_row_id, message: 'تم استلام إعلانك، وسيظهر بعد مراجعته والتأكد منه.' }, 201);
 }
 
-async function reportListing(request, env, id) {
+async function reportListing(request, env, id, ctx) {
   let body; try { body = await request.json(); } catch { return err('بيانات غير صحيحة'); }
   const reason = String(body.reason || '').trim();
   if (reason.length < 3 || reason.length > 120) return err('اكتب سبب البلاغ');
@@ -92,6 +111,9 @@ async function reportListing(request, env, id) {
   if (!exists) return err('الإعلان غير موجود', 404);
   await env.DB.prepare('INSERT INTO reports (listing_id,reason,details) VALUES (?,?,?)')
     .bind(id, reason, String(body.details || '').slice(0, 1000)).run();
+  const origin = new URL(request.url).origin;
+  const note = notifyTelegram(env, `🚨 بلاغ جديد في سوقنا عن الإعلان رقم ${id}\nالسبب: ${reason}\nراجعه من هنا:\n${origin}/#/admin`);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
   return json({ ok: true, message: 'شكراً، وصلنا بلاغك وسنراجعه.' }, 201);
 }
 
@@ -183,11 +205,11 @@ export async function onRequest(context) {
     if (parts[0] === 'images' && request.method === 'GET') return serveImage(env, parts.slice(1).join('/'));
     if (parts[0] === 'listings' && parts.length === 1) {
       if (request.method === 'GET') return listListings(request, env);
-      if (request.method === 'POST') return createListing(request, env);
+      if (request.method === 'POST') return createListing(request, env, context);
     }
     if (parts[0] === 'listings' && /^\d+$/.test(parts[1] || '')) {
       if (parts.length === 2 && request.method === 'GET') return getListing(request, env, Number(parts[1]));
-      if (parts[2] === 'report' && request.method === 'POST') return reportListing(request, env, Number(parts[1]));
+      if (parts[2] === 'report' && request.method === 'POST') return reportListing(request, env, Number(parts[1]), context);
     }
     return err('غير موجود', 404);
   } catch (e) {
