@@ -1,0 +1,21 @@
+name = "souqna"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "public"
+
+# قاعدة بيانات D1: أنشئها من لوحة Cloudflare ثم ضع database_id الحقيقي هنا
+# أو اربطها من إعدادات Pages > Settings > Bindings باسم DB
+[[d1_databases]]
+binding = "DB"
+database_name = "souqna-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# الصور تُحفظ افتراضياً مضغوطة في D1 (مجاني، بدون بطاقة).
+# لاحقاً لو فعّلت R2، فك التعليق عن الأسطر دي واعمل bucket باسم souqna-images:
+# [[r2_buckets]]
+# binding = "IMAGES"
+# bucket_name = "souqna-images"
+
+[vars]
+SITE_NAME = "سوقنا"
+# ADMIN_TOKEN لا يُكتب هنا أبداً. ضعه كسرّي (Secret) في إعدادات Cloudflare Pages.

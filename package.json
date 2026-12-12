@@ -1,0 +1,12 @@
+{
+  "description": "سوقنا - موقع إعلانات مبوبة سوداني على Cloudflare Pages + D1",
+  "name": "souqna",
+  "private": true,
+  "scripts": {
+    "check": "node --check public/app.js && node --check 'functions/api/[[path]].js'",
+    "dev": "wrangler pages dev public",
+    "test": "node --test tests/api.test.js"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}
