@@ -7,7 +7,7 @@ pages_build_output_dir = "public"
 [[d1_databases]]
 binding = "DB"
 database_name = "souqna-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "c39941e7-3912-487b-b19d-8a583b6f530c"
 migrations_dir = "migrations"
 
 # الصور تُحفظ افتراضياً مضغوطة في D1 (مجاني، بدون بطاقة).
