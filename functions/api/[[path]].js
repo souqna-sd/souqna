@@ -1,0 +1,197 @@
+// سوقنا API — Cloudflare Pages Functions + D1 (الصور المضغوطة تُحفظ في D1، وR2 اختياري لاحقاً)
+export const CATEGORIES = ['cars','phones','realestate','furniture','electronics','jobs','services','animals','other'];
+export const CITIES = ['الخرطوم','أم درمان','بحري','بورتسودان','ود مدني','الأبيض','كسلا','القضارف','نيالا','الفاشر','عطبرة','دنقلا','سنار','كوستي','أخرى'];
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+});
+const err = (msg, status = 400) => json({ error: msg }, status);
+
+export function normalizeWhatsapp(raw) {
+  let d = String(raw || '').replace(/[^\d]/g, '');
+  if (d.startsWith('00249')) d = d.slice(2);
+  else if (d.startsWith('0')) d = '249' + d.slice(1);
+  else if (d.length === 9) d = '249' + d;
+  return d;
+}
+export function validWhatsapp(d) { return /^249\d{9}$/.test(d); }
+
+function isAdmin(request, env) {
+  const token = env.ADMIN_TOKEN;
+  if (!token) return false;
+  const given = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (given.length !== token.length) return false;
+  let diff = 0;
+  for (let i = 0; i < token.length; i++) diff |= given.charCodeAt(i) ^ token.charCodeAt(i);
+  return diff === 0;
+}
+
+const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,is_demo,is_verified_seller,created_at';
+
+async function listListings(request, env) {
+  const u = new URL(request.url);
+  const where = ["status='approved'"], args = [];
+  const cat = u.searchParams.get('category');
+  if (cat && CATEGORIES.includes(cat)) { where.push('category=?'); args.push(cat); }
+  const city = u.searchParams.get('city');
+  if (city) { where.push('city=?'); args.push(city); }
+  const q = (u.searchParams.get('q') || '').trim();
+  if (q) { where.push('(title LIKE ? OR description LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+  const min = parseInt(u.searchParams.get('min') || '', 10);
+  if (Number.isFinite(min)) { where.push('price>=?'); args.push(min); }
+  const max = parseInt(u.searchParams.get('max') || '', 10);
+  if (Number.isFinite(max)) { where.push('price<=?'); args.push(max); }
+  const limit = Math.min(60, Math.max(1, parseInt(u.searchParams.get('limit') || '40', 10) || 40));
+  const { results } = await env.DB.prepare(
+    `SELECT ${PUBLIC_FIELDS} FROM listings WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`
+  ).bind(...args, limit).all();
+  return json({ listings: results });
+}
+
+async function getListing(request, env, id) {
+  const admin = isAdmin(request, env);
+  const row = await env.DB.prepare(
+    `SELECT ${PUBLIC_FIELDS},status FROM listings WHERE id=?`
+  ).bind(id).first();
+  if (!row || (row.status !== 'approved' && !admin)) return err('الإعلان غير موجود', 404);
+  return json({ listing: row });
+}
+
+async function createListing(request, env) {
+  let body;
+  try { body = await request.json(); } catch { return err('بيانات غير صحيحة'); }
+  if (body.website) return err('طلب مرفوض'); // honeypot ضد البوتات
+  const title = String(body.title || '').trim();
+  const category = String(body.category || '');
+  const city = String(body.city || '').trim();
+  const price = Math.round(Number(body.price));
+  const description = String(body.description || '').trim();
+  const seller = String(body.seller_name || '').trim();
+  const whatsapp = normalizeWhatsapp(body.whatsapp);
+  const imageUrl = body.image_url ? String(body.image_url).slice(0, 500) : null;
+  if (title.length < 5 || title.length > 120) return err('العنوان لازم يكون بين 5 و120 حرف');
+  if (!CATEGORIES.includes(category)) return err('اختر قسم صحيح');
+  if (!city || city.length > 40) return err('اختر المدينة');
+  if (!Number.isFinite(price) || price < 0 || price > 100000000000) return err('السعر غير صحيح');
+  if (description.length > 2000) return err('الوصف طويل جداً');
+  if (seller.length < 2 || seller.length > 60) return err('اكتب اسم البائع');
+  if (!validWhatsapp(whatsapp)) return err('رقم الواتساب غير صحيح، اكتبه بصيغة 09xxxxxxxx');
+  if (imageUrl && !imageUrl.startsWith('/api/images/')) return err('رابط الصورة غير صحيح');
+  const res = await env.DB.prepare(
+    `INSERT INTO listings (title,category,city,price,description,seller_name,whatsapp,image_url,status)
+     VALUES (?,?,?,?,?,?,?,?,'pending')`
+  ).bind(title, category, city, price, description, seller, whatsapp, imageUrl).run();
+  return json({ ok: true, id: res.meta.last_row_id, message: 'تم استلام إعلانك، وسيظهر بعد مراجعته والتأكد منه.' }, 201);
+}
+
+async function reportListing(request, env, id) {
+  let body; try { body = await request.json(); } catch { return err('بيانات غير صحيحة'); }
+  const reason = String(body.reason || '').trim();
+  if (reason.length < 3 || reason.length > 120) return err('اكتب سبب البلاغ');
+  const exists = await env.DB.prepare('SELECT id FROM listings WHERE id=?').bind(id).first();
+  if (!exists) return err('الإعلان غير موجود', 404);
+  await env.DB.prepare('INSERT INTO reports (listing_id,reason,details) VALUES (?,?,?)')
+    .bind(id, reason, String(body.details || '').slice(0, 1000)).run();
+  return json({ ok: true, message: 'شكراً، وصلنا بلاغك وسنراجعه.' }, 201);
+}
+
+// التحقق من بصمة الملف الفعلية، لا من النوع المعلن فقط
+function looksLikeImage(bytes, type) {
+  if (type === 'image/jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (type === 'image/png') return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  if (type === 'image/webp') {
+    const tag = String.fromCharCode(...bytes.slice(0, 4)) + String.fromCharCode(...bytes.slice(8, 12));
+    return tag === 'RIFFWEBP';
+  }
+  return false;
+}
+
+async function uploadImage(request, env) {
+  const form = await request.formData().catch(() => null);
+  const file = form && form.get('image');
+  if (!file || typeof file === 'string') return err('اختر صورة');
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type)) return err('الصورة لازم تكون JPG أو PNG أو WebP');
+  // حد D1 للصف الواحد 2 ميجا، فنبقى تحته بأمان. الصورة تُضغط في تلفون البائع قبل الرفع.
+  if (file.size > 1800 * 1024) return err('الصورة كبيرة، الحد الأقصى 1.8 ميجا بعد الضغط');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!looksLikeImage(bytes, file.type)) return err('الملف ده ما صورة صحيحة');
+  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+  const key = `listings/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+  if (env.IMAGES) {
+    // R2 اختياري لاحقاً لو توفرت بطاقة دفع
+    await env.IMAGES.put(key, bytes, { httpMetadata: { contentType: file.type } });
+  } else {
+    // الافتراضي المجاني بدون بطاقة: الصورة المضغوطة في نفس قاعدة D1
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, content_type TEXT NOT NULL, data BLOB NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\')))'
+    ).run();
+    await env.DB.prepare('INSERT INTO images (key,content_type,data) VALUES (?,?,?)')
+      .bind(key, file.type, bytes).run();
+  }
+  return json({ ok: true, url: `/api/images/${key}` }, 201);
+}
+
+async function serveImage(env, key) {
+  const headers = type => ({
+    'content-type': type || 'image/jpeg',
+    'cache-control': 'public, max-age=31536000, immutable'
+  });
+  if (env.IMAGES) {
+    const obj = await env.IMAGES.get(key);
+    if (obj) return new Response(obj.body, { headers: headers(obj.httpMetadata?.contentType) });
+  }
+  const row = await env.DB.prepare('SELECT content_type,data FROM images WHERE key=?').bind(key).first().catch(() => null);
+  if (!row) return err('الصورة غير موجودة', 404);
+  return new Response(row.data, { headers: headers(row.content_type) });
+}
+
+async function admin(request, env, parts) {
+  if (!env.ADMIN_TOKEN) return err('لوحة الإدارة غير مفعّلة: عيّن ADMIN_TOKEN في إعدادات Cloudflare', 501);
+  if (!isAdmin(request, env)) return err('رمز الإدارة غير صحيح', 401);
+  if (request.method === 'GET' && parts[1] === 'listings') {
+    const status = new URL(request.url).searchParams.get('status') || 'pending';
+    const { results } = await env.DB.prepare(
+      `SELECT ${PUBLIC_FIELDS},status FROM listings WHERE status=? ORDER BY created_at DESC LIMIT 100`
+    ).bind(['pending','approved','rejected'].includes(status) ? status : 'pending').all();
+    return json({ listings: results });
+  }
+  if (request.method === 'GET' && parts[1] === 'reports') {
+    const { results } = await env.DB.prepare(
+      `SELECT r.id,r.listing_id,r.reason,r.details,r.status,r.created_at,l.title AS listing_title
+       FROM reports r JOIN listings l ON l.id=r.listing_id ORDER BY r.created_at DESC LIMIT 100`
+    ).all();
+    return json({ reports: results });
+  }
+  const m = parts[1] === 'listings' && /^(\d+)$/.test(parts[2] || '') && ['approve','reject'].includes(parts[3]);
+  if (request.method === 'POST' && m) {
+    const status = parts[3] === 'approve' ? 'approved' : 'rejected';
+    await env.DB.prepare("UPDATE listings SET status=?, approved_at=CASE WHEN ?='approved' THEN datetime('now') ELSE approved_at END WHERE id=?")
+      .bind(status, status, Number(parts[2])).run();
+    return json({ ok: true, status });
+  }
+  return err('غير موجود', 404);
+}
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  if (!env.DB) return err('قاعدة البيانات غير مربوطة بعد (DB binding)', 501);
+  const parts = new URL(request.url).pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
+  try {
+    if (parts[0] === 'health') return json({ ok: true, site: env.SITE_NAME || 'سوقنا' });
+    if (parts[0] === 'admin') return admin(request, env, parts);
+    if (parts[0] === 'upload' && request.method === 'POST') return uploadImage(request, env);
+    if (parts[0] === 'images' && request.method === 'GET') return serveImage(env, parts.slice(1).join('/'));
+    if (parts[0] === 'listings' && parts.length === 1) {
+      if (request.method === 'GET') return listListings(request, env);
+      if (request.method === 'POST') return createListing(request, env);
+    }
+    if (parts[0] === 'listings' && /^\d+$/.test(parts[1] || '')) {
+      if (parts.length === 2 && request.method === 'GET') return getListing(request, env, Number(parts[1]));
+      if (parts[2] === 'report' && request.method === 'POST') return reportListing(request, env, Number(parts[1]));
+    }
+    return err('غير موجود', 404);
+  } catch (e) {
+    console.error(e);
+    return err('حصل خطأ في الخادم، حاول مرة أخرى', 500);
+  }
+}
