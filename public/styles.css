@@ -38,3 +38,4 @@ footer{text-align:center;padding:24px 14px;border-top:1px solid var(--line);back
 .admin-item{background:#fff;border:0;border-radius:16px;padding:12px;margin-bottom:10px;box-shadow:0 3px 12px rgba(27,43,63,.07)}
 @media(min-width:700px){.search{grid-template-columns:2fr 1fr 1fr 1fr}.filters{grid-template-columns:1fr 1fr}.card>a{flex-basis:190px}.card img,.ph{width:190px;min-height:140px}}
 .badge.featured{background:#fff3d6;color:#8a5a00;font-weight:800}.card:has(.badge.featured){background:#fffdf4}
+form.card{flex-direction:column;min-height:0}form.card input{width:100%;box-sizing:border-box}
