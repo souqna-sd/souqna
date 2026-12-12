@@ -34,7 +34,7 @@ function card(l) {
       <span class="price">${money(l.price)}</span>
       <span class="muted">📍 ${esc(l.city)} · ${timeAgo(l.created_at)}</span>
       <span class="muted seller">👤 ${esc(l.seller_name)}</span>
-      <span>${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
+      <span>${l.featured_until && new Date(l.featured_until.replace(' ','T')+'Z') > new Date() ? '<span class="badge featured">⭐ مميز</span>' : ''} ${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
       <button class="fav" data-fav="${l.id}" aria-label="المفضلة">${fav ? '❤️' : '🤍'}</button>
     </div></article>`;
 }
@@ -226,8 +226,9 @@ function admin() {
     const headers = { authorization: 'Bearer ' + sessionStorage.getItem('souqna_admin') };
     box.innerHTML = '<p class="muted center">جاري التحميل…</p>';
     try {
-      const [pending, reports] = await Promise.all([
+      const [pending, approved, reports] = await Promise.all([
         api('/api/admin/listings?status=pending', { headers }),
+        api('/api/admin/listings?status=approved', { headers }),
         api('/api/admin/reports', { headers })
       ]);
       box.innerHTML = `<h2>⏳ إعلانات بانتظار المراجعة (${pending.listings.length})</h2>` +
@@ -240,11 +241,29 @@ function admin() {
             <button class="btn" data-approve="${l.id}">✔ اعتماد ونشر</button>
             <button class="btn red" data-reject="${l.id}">✖ رفض</button>
           </div></div>`).join('') : '<p class="muted">ما في إعلانات منتظرة. 🎉</p>') +
+        `<h2>⭐ الإعلانات المنشورة والتمييز (${approved.listings.length})</h2>` +
+        (approved.listings.length ? approved.listings.map(l => {
+          const feat = l.featured_until && new Date(l.featured_until.replace(' ','T')+'Z') > new Date();
+          return `<div class="admin-item">
+          <strong>${esc(l.title)}</strong> — ${money(l.price)} · 📍 ${esc(l.city)} ${feat ? '· ⭐ مميز حتى ' + esc(String(l.featured_until).slice(0,10)) : ''}
+          <div class="row" style="margin-top:10px">
+            ${feat ? `<button class="btn ghost" data-unfeature="${l.id}">إلغاء التمييز</button>`
+                   : `<button class="btn" data-feature="${l.id}">⭐ ميّز 7 أيام</button>`}
+          </div></div>`; }).join('') : '<p class="muted">ما في إعلانات منشورة.</p>') +
         `<h2>🚩 البلاغات (${reports.reports.length})</h2>` +
         (reports.reports.length ? reports.reports.map(r => `<div class="admin-item">
           <strong>${esc(r.reason)}</strong> — على إعلان: <a href="#/listing/${r.listing_id}">${esc(r.listing_title)}</a><br>
           <span class="muted">${esc(r.details)} · ${esc(String(r.created_at).slice(0,16))}</span></div>`).join('')
           : '<p class="muted">ما في بلاغات.</p>');
+      box.querySelectorAll('[data-feature],[data-unfeature]').forEach(b => b.onclick = async () => {
+        const id = b.dataset.feature || b.dataset.unfeature;
+        const action = b.dataset.feature ? 'feature' : 'unfeature';
+        try {
+          await api(`/api/admin/listings/${id}/${action}`, { method: 'POST', headers });
+          toast(action === 'feature' ? 'بقى إعلان مميز ⭐' : 'اتلغى التمييز');
+          loadAdmin();
+        } catch (err) { toast(err.message); }
+      });
       box.querySelectorAll('[data-approve],[data-reject]').forEach(b => b.onclick = async () => {
         const id = b.dataset.approve || b.dataset.reject;
         const action = b.dataset.approve ? 'approve' : 'reject';
