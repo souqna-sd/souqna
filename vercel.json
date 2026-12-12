@@ -1,0 +1,6 @@
+{
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "https://souqna-1sq.pages.dev/api/$1" }
+  ]
+}
