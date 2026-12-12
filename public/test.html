@@ -1,0 +1,5 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="font-family:sans-serif;background:#fff;color:#000;padding:30px">
+<h1>صفحة اختبار سوقنا</h1><p id="x">جافاسكربت ما اشتغلت</p>
+<script>document.getElementById('x').textContent='جافاسكربت شغالة ✅';fetch('/api/listings?limit=1').then(r=>r.json()).then(d=>{document.getElementById('x').textContent+=' والاتصال بالخادم شغال، عدد الإعلانات في الرد: '+d.listings.length}).catch(e=>{document.getElementById('x').textContent+=' لكن الاتصال بالخادم فشل: '+e.message})</script>
+</body></html>
