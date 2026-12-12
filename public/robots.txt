@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://souqna-1sq.pages.dev/sitemap.xml
