@@ -186,7 +186,7 @@ async function admin(request, env, parts) {
     ).all();
     return json({ reports: results });
   }
-  const m = parts[1] === 'listings' && /^(\d+)$/.test(parts[2] || '') && ['approve','reject','feature','unfeature'].includes(parts[3]);
+  const m = parts[1] === 'listings' && /^(\d+)$/.test(parts[2] || '') && ['approve','reject','feature','unfeature','delete'].includes(parts[3]);
   if (request.method === 'POST' && m && (parts[3] === 'feature' || parts[3] === 'unfeature')) {
     const days = Math.min(90, Math.max(1, parseInt(new URL(request.url).searchParams.get('days') || '7', 10) || 7));
     await env.DB.prepare(parts[3] === 'feature'
@@ -194,6 +194,17 @@ async function admin(request, env, parts) {
       : 'UPDATE listings SET featured_until=NULL WHERE id=?')
       .bind(...(parts[3] === 'feature' ? [days, Number(parts[2])] : [Number(parts[2])])).run();
     return json({ ok: true, featured: parts[3] === 'feature', days });
+  }
+  if (request.method === 'POST' && m && parts[3] === 'delete') {
+    const id = Number(parts[2]);
+    const row = await env.DB.prepare('SELECT image_url FROM listings WHERE id=?').bind(id).first();
+    if (!row) return err('الإعلان غير موجود', 404);
+    await env.DB.prepare('DELETE FROM reports WHERE listing_id=?').bind(id).run();
+    await env.DB.prepare('DELETE FROM listings WHERE id=?').bind(id).run();
+    if (row.image_url && row.image_url.startsWith('/api/images/')) {
+      await env.DB.prepare('DELETE FROM images WHERE key=?').bind(row.image_url.replace('/api/images/','')).run();
+    }
+    return json({ ok: true, deleted: true });
   }
   if (request.method === 'POST' && m) {
     const status = parts[3] === 'approve' ? 'approved' : 'rejected';
