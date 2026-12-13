@@ -121,8 +121,10 @@ function card(l) {
       <span class="muted">📍 ${esc(l.city)} · ${timeAgo(l.created_at)}</span>
       <span class="muted seller">👤 ${esc(l.seller_name)}</span>
       <span>${l.featured_until && new Date(l.featured_until.replace(' ','T')+'Z') > new Date() ? '<span class="badge featured">⭐ مميز</span>' : ''} ${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${!l.is_demo && l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
-      <button class="fav" data-fav="${l.id}" aria-label="المفضلة">${fav ? '❤️' : '🤍'}</button>
-      <button class="btn ghost" data-share="${l.id}" data-title="${esc(l.title)}" data-price="${l.price}" data-city="${esc(l.city)}" style="padding:6px 14px;font-size:14px">🔗 شارك الإعلان</button>
+      <span class="row" style="margin-top:6px;align-items:center">
+        <button class="btn ghost" data-share="${l.id}" data-title="${esc(l.title)}" data-price="${l.price}" data-city="${esc(l.city)}" style="padding:6px 14px;font-size:14px">🔗 شارك الإعلان</button>
+        <button class="fav" data-fav="${l.id}" aria-label="المفضلة" style="position:static;font-size:22px">${fav ? '❤️' : '🤍'}</button>
+      </span>
     </div></article>`;
 }
 function bindFavs(root = document) {
