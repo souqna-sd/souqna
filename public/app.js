@@ -12,6 +12,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const money = n => Number(n || 0).toLocaleString('en-US') + ' جنيه';
 const favs = () => JSON.parse(localStorage.getItem('souqna_favs') || '[]');
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); }
+const listingUrl = id => location.origin + '/#/listing/' + id;
+async function shareListing(l) {
+  const url = listingUrl(l.id);
+  const text = l.title + ' — ' + money(l.price) + ' · ' + l.city + '\nشوفو في سوقنا: ' + url;
+  if (navigator.share) { try { await navigator.share({ title: l.title, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text); toast('اتنسخ رابط الإعلان ✅ الصقو في أي مكان'); }
+  catch { prompt('انسخ رابط الإعلان:', url); }
+}
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'content-type': 'application/json', ...(opts.headers || {}) }, ...opts });
   const data = await r.json().catch(() => ({}));
@@ -36,9 +44,11 @@ function card(l) {
       <span class="muted seller">👤 ${esc(l.seller_name)}</span>
       <span>${l.featured_until && new Date(l.featured_until.replace(' ','T')+'Z') > new Date() ? '<span class="badge featured">⭐ مميز</span>' : ''} ${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${!l.is_demo && l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
       <button class="fav" data-fav="${l.id}" aria-label="المفضلة">${fav ? '❤️' : '🤍'}</button>
+      <button class="btn ghost" data-share="${l.id}" data-title="${esc(l.title)}" data-price="${l.price}" data-city="${esc(l.city)}" style="padding:6px 14px;font-size:14px">🔗 شارك الإعلان</button>
     </div></article>`;
 }
 function bindFavs(root = document) {
+  root.querySelectorAll('[data-share]').forEach(b => b.onclick = () => shareListing({ id: b.dataset.share, title: b.dataset.title, price: b.dataset.price, city: b.dataset.city }));
   root.querySelectorAll('[data-fav]').forEach(b => b.onclick = () => {
     const id = Number(b.dataset.fav); let f = favs();
     f = f.includes(id) ? f.filter(x => x !== id) : [...f, id];
@@ -109,6 +119,7 @@ async function detail(id) {
           ${l.is_demo ? '<a class="btn" href="/post.html">➕ انشر إعلانك مجاناً</a>' : `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
           <a class="btn ghost" href="tel:+${esc(l.whatsapp)}">📞 اتصال</a>`}
           <button class="btn ghost" data-fav="${l.id}">${favs().includes(l.id) ? '❤️ في المفضلة' : '🤍 المفضلة'}</button>
+          <button class="btn" id="shareBtn">🔗 شارك رابط الإعلان</button>
         </div>
         <p class="safety" style="border-radius:12px;margin-top:14px">⚠️ قابل البائع في مكان عام، عاين السلعة بنفسك، وما تحوّل قروش مقدماً أبداً.</p>
         <p><button class="btn ghost" id="reportBtn">🚩 بلّغ عن هذا الإعلان</button></p>
@@ -120,6 +131,7 @@ async function detail(id) {
         </form>
       </div></article>`;
     bindFavs(app);
+    document.getElementById('shareBtn').onclick = () => shareListing(l);
     document.getElementById('reportBtn').onclick = () => { document.getElementById('reportForm').hidden = false; };
     document.getElementById('reportForm').onsubmit = async e => {
       e.preventDefault();
@@ -226,9 +238,10 @@ function admin() {
     const headers = { authorization: 'Bearer ' + sessionStorage.getItem('souqna_admin') };
     box.innerHTML = '<p class="muted center">جاري التحميل…</p>';
     try {
-      const [pending, approved, reports] = await Promise.all([
+      const [pending, approved, rejected, reports] = await Promise.all([
         api('/api/admin/listings?status=pending', { headers }),
         api('/api/admin/listings?status=approved', { headers }),
+        api('/api/admin/listings?status=rejected', { headers }),
         api('/api/admin/reports', { headers })
       ]);
       box.innerHTML = `<h2>⏳ إعلانات بانتظار المراجعة (${pending.listings.length})</h2>` +
@@ -240,6 +253,7 @@ function admin() {
           <div class="row" style="margin-top:10px">
             <button class="btn" data-approve="${l.id}">✔ اعتماد ونشر</button>
             <button class="btn red" data-reject="${l.id}">✖ رفض</button>
+            <button class="btn red" data-delete="${l.id}" data-title="${esc(l.title)}">🗑️ حذف نهائي</button>
           </div></div>`).join('') : '<p class="muted">ما في إعلانات منتظرة. 🎉</p>') +
         `<h2>⭐ الإعلانات المنشورة والتمييز (${approved.listings.length})</h2>` +
         (approved.listings.length ? approved.listings.map(l => {
@@ -249,7 +263,16 @@ function admin() {
           <div class="row" style="margin-top:10px">
             ${feat ? `<button class="btn ghost" data-unfeature="${l.id}">إلغاء التمييز</button>`
                    : `<button class="btn" data-feature="${l.id}">⭐ ميّز 7 أيام</button>`}
+            <button class="btn ghost" data-share="${l.id}" data-title="${esc(l.title)}" data-price="${l.price}" data-city="${esc(l.city)}">🔗 شارك</button>
+            <button class="btn red" data-delete="${l.id}" data-title="${esc(l.title)}">🗑️ حذف</button>
           </div></div>`; }).join('') : '<p class="muted">ما في إعلانات منشورة.</p>') +
+        `<h2>🗑️ إعلانات مرفوضة (${rejected.listings.length})</h2>` +
+        (rejected.listings.length ? rejected.listings.map(l => `<div class="admin-item">
+          <strong>${esc(l.title)}</strong> — ${money(l.price)} · 📍 ${esc(l.city)}
+          <div class="row" style="margin-top:10px">
+            <button class="btn" data-approve="${l.id}">✔ اعتماد ونشر</button>
+            <button class="btn red" data-delete="${l.id}" data-title="${esc(l.title)}">🗑️ حذف نهائي</button>
+          </div></div>`).join('') : '<p class="muted">ما في إعلانات مرفوضة.</p>') +
         `<h2>🚩 البلاغات (${reports.reports.length})</h2>` +
         (reports.reports.length ? reports.reports.map(r => `<div class="admin-item">
           <strong>${esc(r.reason)}</strong> — على إعلان: <a href="#/listing/${r.listing_id}">${esc(r.listing_title)}</a><br>
@@ -261,6 +284,15 @@ function admin() {
         try {
           await api(`/api/admin/listings/${id}/${action}`, { method: 'POST', headers });
           toast(action === 'feature' ? 'بقى إعلان مميز ⭐' : 'اتلغى التمييز');
+          loadAdmin();
+        } catch (err) { toast(err.message); }
+      });
+      bindFavs(box);
+      box.querySelectorAll('[data-delete]').forEach(b => b.onclick = async () => {
+        if (!confirm('متأكد تحذف إعلان «' + b.dataset.title + '» نهائياً؟ ما حتقدر ترجعو.')) return;
+        try {
+          await api(`/api/admin/listings/${b.dataset.delete}/delete`, { method: 'POST', headers });
+          toast('اتحذف الإعلان نهائياً 🗑️');
           loadAdmin();
         } catch (err) { toast(err.message); }
       });
