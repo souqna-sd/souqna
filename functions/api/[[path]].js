@@ -96,7 +96,7 @@ async function createListing(request, env, ctx) {
     `INSERT INTO listings (title,category,city,price,description,seller_name,whatsapp,image_url,status)
      VALUES (?,?,?,?,?,?,?,?,'pending')`
   ).bind(title, category, city, price, description, seller, whatsapp, imageUrl).run();
-  const origin = new URL(request.url).origin;
+  const origin = env.SITE_URL || 'https://souqna-three.vercel.app';
   const note = notifyTelegram(env,
     `📢 إعلان جديد بانتظار المراجعة في سوقنا\n\n${title}\n💰 ${price.toLocaleString('en-US')} جنيه · 📍 ${city}\n👤 ${seller} · واتساب ${whatsapp}\n\nراجعه واعتمده من هنا:\n${origin}/#/admin`);
   if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
@@ -111,7 +111,7 @@ async function reportListing(request, env, id, ctx) {
   if (!exists) return err('الإعلان غير موجود', 404);
   await env.DB.prepare('INSERT INTO reports (listing_id,reason,details) VALUES (?,?,?)')
     .bind(id, reason, String(body.details || '').slice(0, 1000)).run();
-  const origin = new URL(request.url).origin;
+  const origin = env.SITE_URL || 'https://souqna-three.vercel.app';
   const note = notifyTelegram(env, `🚨 بلاغ جديد في سوقنا عن الإعلان رقم ${id}\nالسبب: ${reason}\nراجعه من هنا:\n${origin}/#/admin`);
   if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
   return json({ ok: true, message: 'شكراً، وصلنا بلاغك وسنراجعه.' }, 201);
