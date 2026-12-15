@@ -26,7 +26,7 @@ function isAdmin(request, env) {
   return diff === 0;
 }
 
-const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,is_demo,is_verified_seller,created_at,featured_until';
+const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,is_demo,is_verified_seller,created_at,featured_until,seller_id';
 
 // إشعار تلغرام لصاحب الموقع عند وصول إعلان أو بلاغ جديد.
 // يحتاج سرّين في إعدادات Cloudflare: TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID.
@@ -43,7 +43,73 @@ export async function notifyTelegram(env, text) {
   } catch { return false; }
 }
 
+
+// حسابات البائعين: اسم + واتساب + رقم سري، بدون إيميل أو SMS مدفوع.
+async function ensureSchema(env){
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS sellers (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,whatsapp TEXT NOT NULL UNIQUE,pin_hash TEXT NOT NULL,salt TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY,seller_id INTEGER NOT NULL,expires_at TEXT NOT NULL)").run();
+  try{await env.DB.prepare('ALTER TABLE listings ADD COLUMN seller_id INTEGER').run()}catch{}
+}
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function sha(text){return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))}
+async function pinHash(pin,salt){
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:60000,hash:'SHA-256'},key,256);
+  return hex(bits);
+}
+async function makeSession(env,seller){
+  const token=hex(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare("INSERT INTO sessions (token_hash,seller_id,expires_at) VALUES (?,?,datetime('now','+90 days'))").bind(await sha(token),seller.id).run();
+  return {token,seller:{id:seller.id,name:seller.name,whatsapp:seller.whatsapp}};
+}
+async function currentSeller(request,env){
+  const token=(request.headers.get('authorization')||'').replace(/^Bearer\s+/i,'');
+  if(!token||token.length<32)return null;
+  await ensureSchema(env);
+  return await env.DB.prepare("SELECT s.id,s.name,s.whatsapp FROM sessions x JOIN sellers s ON s.id=x.seller_id WHERE x.token_hash=? AND x.expires_at>datetime('now')").bind(await sha(token)).first();
+}
+async function auth(request,env,parts){
+  await ensureSchema(env);
+  if(request.method==='GET'&&parts[1]==='me'){
+    const seller=await currentSeller(request,env);
+    return seller?json({seller}):err('سجل دخولك أولاً',401);
+  }
+  let body;try{body=await request.json()}catch{return err('بيانات غير صحيحة')}
+  const whatsapp=normalizeWhatsapp(body.whatsapp),pin=String(body.pin||'');
+  if(!validWhatsapp(whatsapp))return err('رقم الواتساب غير صحيح، اكتبه بصيغة 09xxxxxxxx');
+  if(!/^\d{4,8}$/.test(pin))return err('الرقم السري لازم يكون من 4 إلى 8 أرقام');
+  if(parts[1]==='register'){
+    const name=String(body.name||'').trim();
+    if(name.length<2||name.length>60)return err('اكتب اسم المتجر أو البائع');
+    const exists=await env.DB.prepare('SELECT id FROM sellers WHERE whatsapp=?').bind(whatsapp).first();
+    if(exists)return err('الرقم ده عندو حساب، سجل دخولك',409);
+    const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
+    const res=await env.DB.prepare('INSERT INTO sellers (name,whatsapp,pin_hash,salt) VALUES (?,?,?,?)').bind(name,whatsapp,await pinHash(pin,salt),salt).run();
+    return json(await makeSession(env,{id:res.meta.last_row_id,name,whatsapp}),201);
+  }
+  if(parts[1]==='login'){
+    const seller=await env.DB.prepare('SELECT * FROM sellers WHERE whatsapp=?').bind(whatsapp).first();
+    if(!seller||await pinHash(pin,seller.salt)!==seller.pin_hash)return err('رقم الواتساب أو الرقم السري غير صحيح',401);
+    return json(await makeSession(env,seller));
+  }
+  return err('غير موجود',404);
+}
+async function sellerPage(env,id){
+  await ensureSchema(env);
+  const seller=await env.DB.prepare('SELECT id,name,whatsapp,created_at FROM sellers WHERE id=?').bind(id).first();
+  if(!seller)return err('المتجر غير موجود',404);
+  const {results}=await env.DB.prepare(`SELECT ${PUBLIC_FIELDS} FROM listings WHERE seller_id=? AND status='approved' ORDER BY created_at DESC`).bind(id).all();
+  return json({seller,listings:results});
+}
+async function myListings(request,env){
+  const seller=await currentSeller(request,env);
+  if(!seller)return err('سجل دخولك أولاً',401);
+  const {results}=await env.DB.prepare(`SELECT ${PUBLIC_FIELDS},status FROM listings WHERE seller_id=? ORDER BY created_at DESC`).bind(seller.id).all();
+  return json({seller,listings:results});
+}
+
 async function listListings(request, env) {
+  await ensureSchema(env);
   const u = new URL(request.url);
   const where = ["status='approved'"], args = [];
   const cat = u.searchParams.get('category');
@@ -64,6 +130,7 @@ async function listListings(request, env) {
 }
 
 async function getListing(request, env, id) {
+  await ensureSchema(env);
   const admin = isAdmin(request, env);
   const row = await env.DB.prepare(
     `SELECT ${PUBLIC_FIELDS},status FROM listings WHERE id=?`
@@ -81,8 +148,10 @@ async function createListing(request, env, ctx) {
   const city = String(body.city || '').trim();
   const price = Math.round(Number(body.price));
   const description = String(body.description || '').trim();
-  const seller = String(body.seller_name || '').trim();
-  const whatsapp = normalizeWhatsapp(body.whatsapp);
+  await ensureSchema(env);
+  const account = await currentSeller(request, env);
+  const seller = account ? account.name : String(body.seller_name || '').trim();
+  const whatsapp = account ? account.whatsapp : normalizeWhatsapp(body.whatsapp);
   const imageUrl = body.image_url ? String(body.image_url).slice(0, 500) : null;
   if (title.length < 5 || title.length > 120) return err('العنوان لازم يكون بين 5 و120 حرف');
   if (!CATEGORIES.includes(category)) return err('اختر قسم صحيح');
@@ -93,9 +162,9 @@ async function createListing(request, env, ctx) {
   if (!validWhatsapp(whatsapp)) return err('رقم الواتساب غير صحيح، اكتبه بصيغة 09xxxxxxxx');
   if (imageUrl && !imageUrl.startsWith('/api/images/')) return err('رابط الصورة غير صحيح');
   const res = await env.DB.prepare(
-    `INSERT INTO listings (title,category,city,price,description,seller_name,whatsapp,image_url,status)
-     VALUES (?,?,?,?,?,?,?,?,'pending')`
-  ).bind(title, category, city, price, description, seller, whatsapp, imageUrl).run();
+    `INSERT INTO listings (title,category,city,price,description,seller_name,whatsapp,image_url,status,seller_id)
+     VALUES (?,?,?,?,?,?,?,?,'pending',?)`
+  ).bind(title, category, city, price, description, seller, whatsapp, imageUrl, account ? account.id : null).run();
   const origin = env.SITE_URL || 'https://souqna-three.vercel.app';
   const note = notifyTelegram(env,
     `📢 إعلان جديد بانتظار المراجعة في سوقنا\n\n${title}\n💰 ${price.toLocaleString('en-US')} جنيه · 📍 ${city}\n👤 ${seller} · واتساب ${whatsapp}\n\nراجعه واعتمده من هنا:\n${origin}/#/admin`);
@@ -170,6 +239,7 @@ async function serveImage(env, key) {
 }
 
 async function admin(request, env, parts) {
+  await ensureSchema(env);
   if (!env.ADMIN_TOKEN) return err('لوحة الإدارة غير مفعّلة: عيّن ADMIN_TOKEN في إعدادات Cloudflare', 501);
   if (!isAdmin(request, env)) return err('رمز الإدارة غير صحيح', 401);
   if (request.method === 'GET' && parts[1] === 'listings') {
@@ -222,6 +292,9 @@ export async function onRequest(context) {
   try {
     if (parts[0] === 'health') return json({ ok: true, site: env.SITE_NAME || 'سوقنا' });
     if (parts[0] === 'admin') return admin(request, env, parts);
+    if (parts[0] === 'auth') return auth(request, env, parts);
+    if (parts[0] === 'sellers' && /^\d+$/.test(parts[1] || '') && request.method === 'GET') return sellerPage(env, Number(parts[1]));
+    if (parts[0] === 'my' && parts[1] === 'listings' && request.method === 'GET') return myListings(request, env);
     if (parts[0] === 'upload' && request.method === 'POST') return uploadImage(request, env);
     if (parts[0] === 'images' && request.method === 'GET') return serveImage(env, parts.slice(1).join('/'));
     if (parts[0] === 'listings' && parts.length === 1) {
