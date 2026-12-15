@@ -69,6 +69,7 @@ form.card{flex-direction:column;min-height:0}form.card input{width:100%;box-sizi
   <nav>
     <a href="#/">الرئيسية</a>
     <a href="#/favorites">المفضلة</a>
+    <a href="#/account">حسابي</a>
     <a class="btn small" href="/post.html">+ أنشر إعلان</a>
   </nav>
 </header>
@@ -123,7 +124,7 @@ function card(l) {
       <a href="#/listing/${l.id}"><strong>${esc(l.title)}</strong></a>
       <span class="price">${money(l.price)}</span>
       <span class="muted">📍 ${esc(l.city)} · ${timeAgo(l.created_at)}</span>
-      <span class="muted seller">👤 ${esc(l.seller_name)}</span>
+      <span class="muted seller">👤 ${l.seller_id?`<a href="#/seller/${l.seller_id}">${esc(l.seller_name)}</a>`:esc(l.seller_name)}</span>
       <span>${l.featured_until && new Date(l.featured_until.replace(' ','T')+'Z') > new Date() ? '<span class="badge featured">⭐ مميز</span>' : ''} ${l.is_demo ? '<span class="badge demo">إعلان تجريبي</span>' : ''} ${!l.is_demo && l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</span>
       <span class="row" style="margin-top:6px;align-items:center">
         <button class="btn ghost" data-share="${l.id}" data-title="${esc(l.title)}" data-price="${l.price}" data-city="${esc(l.city)}" style="padding:6px 14px;font-size:14px">🔗 شارك الإعلان</button>
@@ -198,7 +199,7 @@ async function detail(id) {
         <p class="muted">📍 ${esc(l.city)} · ${catName(l.category)} · نُشر ${esc(String(l.created_at).slice(0,10))}</p>
         <p>${l.is_demo ? '<span class="badge demo">إعلان تجريبي للعرض</span>' : ''} ${!l.is_demo && l.is_verified_seller ? '<span class="badge">✔ بائع موثّق</span>' : ''}</p>
         <p style="white-space:pre-wrap">${esc(l.description)}</p>
-        ${l.is_demo ? '<p class="muted">ده إعلان تجريبي للعرض بس. عندك سلعة للبيع؟ انشرها وخلي الزبائن يكلموك واتساب.</p>' : `<p><strong>البائع:</strong> ${esc(l.seller_name)}</p>`}
+        ${l.is_demo ? '<p class="muted">ده إعلان تجريبي للعرض بس. عندك سلعة للبيع؟ انشرها وخلي الزبائن يكلموك واتساب.</p>' : `<p><strong>البائع:</strong> ${l.seller_id?`<a href="#/seller/${l.seller_id}">${esc(l.seller_name)} — شوف كل منتجاتو</a>`:esc(l.seller_name)}</p>`}
         <div class="row">
           ${l.is_demo ? '<a class="btn" href="/post.html">➕ انشر إعلانك مجاناً</a>' : `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">💬 تواصل واتساب</a>
           <a class="btn ghost" href="tel:+${esc(l.whatsapp)}">📞 اتصال</a>`}
@@ -394,6 +395,55 @@ function admin() {
   if (token) loadAdmin();
 }
 
+const sellerToken=()=>localStorage.getItem('souqna_seller_token')||'';
+const sellerInfo=()=>{try{return JSON.parse(localStorage.getItem('souqna_seller')||'null')}catch{return null}};
+async function account(){
+  const seller=sellerInfo();
+  if(seller&&sellerToken()){
+    app.innerHTML='<p class="muted center">جاري تحميل منتجاتك…</p>';
+    try{
+      const d=await api('/api/my/listings',{headers:{authorization:'Bearer '+sellerToken()}});
+      const st={approved:'✅ منشور',pending:'⏳ قيد المراجعة',rejected:'❌ مرفوض'};
+      app.innerHTML=`<section class="hero"><h1>🏪 ${esc(d.seller.name)}</h1><p>خانة منتجاتك في سوقنا</p></section>
+      <p class="row" style="margin:14px 0"><a class="btn" href="/post.html">➕ انشر منتج جديد</a><button class="btn ghost" id="shareStore">🔗 شارك رابط متجرك</button><button class="btn ghost" id="logout">تسجيل الخروج</button></p>
+      <h2>منتجاتي (${d.listings.length})</h2>
+      ${d.listings.length?'<div class="grid">'+d.listings.map(l=>card(l).replace('</article>','<span class="badge" style="margin:8px">'+(st[l.status]||l.status)+'</span></article>')).join('')+'</div>':'<p class="center muted">لسه ما عندك منتجات. انشر أول منتج مجاناً.</p>'}`;
+      bindFavs(app);
+      document.getElementById('logout').onclick=()=>{localStorage.removeItem('souqna_seller_token');localStorage.removeItem('souqna_seller');account()};
+      document.getElementById('shareStore').onclick=async()=>{const url=location.origin+'/#/seller/'+d.seller.id;const text='شوف منتجات '+d.seller.name+' في سوقنا: '+url;if(navigator.share){try{await navigator.share({title:d.seller.name,text,url});return}catch(e){if(e.name==='AbortError')return}}try{await navigator.clipboard.writeText(text);toast('اتنسخ رابط متجرك ✅')}catch{prompt('انسخ رابط متجرك:',url)}};
+      return;
+    }catch(e){localStorage.removeItem('souqna_seller_token');localStorage.removeItem('souqna_seller')}
+  }
+  app.innerHTML=`<section class="hero"><h1>حساب البائع 🏪</h1><p>اعمل حسابك برقم الواتساب ورقم سري، وخلي منتجاتك كلها في خانة واحدة</p></section>
+  <form id="authForm" class="card" style="margin-top:14px">
+    <label>اسم المتجر أو البائع (للحساب الجديد)</label><input name="name" maxlength="60" placeholder="مثال: تيمو سيلفر">
+    <label>رقم الواتساب *</label><input name="whatsapp" required inputmode="tel" placeholder="09xxxxxxxx">
+    <label>الرقم السري (4-8 أرقام) *</label><input name="pin" required inputmode="numeric" type="password" minlength="4" maxlength="8" placeholder="••••">
+    <p class="row"><button class="btn" type="submit" data-mode="register">اعمل حساب جديد</button><button class="btn ghost" type="submit" data-mode="login">عندي حساب، دخول</button></p>
+    <p class="muted">ما بنحتاج إيميل. احفظ رقمك السري، هو مفتاح حسابك.</p>
+  </form>`;
+  let mode='register';
+  app.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>mode=b.dataset.mode);
+  document.getElementById('authForm').onsubmit=async e=>{
+    e.preventDefault();const f=new FormData(e.target);
+    try{
+      const d=await api('/api/auth/'+mode,{method:'POST',body:JSON.stringify({name:f.get('name'),whatsapp:f.get('whatsapp'),pin:f.get('pin')})});
+      localStorage.setItem('souqna_seller_token',d.token);localStorage.setItem('souqna_seller',JSON.stringify(d.seller));
+      toast(mode==='register'?'اتعمل حسابك ✅':'أهلاً بيك تاني ✅');account();
+    }catch(err){toast(err.message)}
+  };
+}
+async function sellerStore(id){
+  app.innerHTML='<p class="muted center">جاري تحميل المتجر…</p>';
+  try{
+    const d=await api('/api/sellers/'+id);
+    app.innerHTML=`<section class="hero"><h1>🏪 ${esc(d.seller.name)}</h1><p>منتجات البائع في سوقنا</p></section>
+    <p style="margin:14px 0"><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${esc(d.seller.whatsapp)}">💬 تواصل واتساب</a></p>
+    ${d.listings.length?'<div class="grid">'+d.listings.map(card).join('')+'</div>':'<p class="center muted">لسه ما في منتجات منشورة.</p>'}`;
+    bindFavs(app);
+  }catch(e){app.innerHTML='<p class="center">⚠️ '+esc(e.message)+'</p>'}
+}
+
 function route() {
   const hash = location.hash || '#/';
   const m = hash.match(/^#\/listing\/(\d+)$/);
@@ -401,6 +451,9 @@ function route() {
   if (hash === '#/post') return post();
   if (hash === '#/favorites') return favorites();
   if (hash === '#/admin') return admin();
+  if (hash === '#/account') return account();
+  const sm = hash.match(/^#\/seller\/(\d+)$/);
+  if (sm) return sellerStore(sm[1]);
   return home();
 }
 window.addEventListener('hashchange', route);
