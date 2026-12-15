@@ -85,6 +85,7 @@ async function auth(request,env,parts){
     if(exists)return err('الرقم ده عندو حساب، سجل دخولك',409);
     const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
     const res=await env.DB.prepare('INSERT INTO sellers (name,whatsapp,pin_hash,salt) VALUES (?,?,?,?)').bind(name,whatsapp,await pinHash(pin,salt),salt).run();
+    await env.DB.prepare('UPDATE listings SET seller_id=? WHERE whatsapp=? AND seller_id IS NULL AND (is_demo IS NULL OR is_demo=0)').bind(res.meta.last_row_id,whatsapp).run();
     return json(await makeSession(env,{id:res.meta.last_row_id,name,whatsapp}),201);
   }
   if(parts[1]==='login'){
