@@ -15,6 +15,10 @@
 <meta property="og:locale" content="ar_SD">
 <link rel="canonical" href="https://souqna-1sq.pages.dev/">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"سوقنا","alternateName":"Souqna Sudan","url":"https://souqna-1sq.pages.dev/","inLanguage":"ar","description":"موقع إعلانات مبوبة سوداني للبيع والشراء"}</script>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231e9df1'/><text x='50' y='68' font-size='55' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>س</text></svg>">
 <style>:root{--green:#1e9df1;--dark:#1b2b3f;--red:#d9466f;--accent:#ffb020;--bg:#eef6fd;--card:#fff;--text:#17232e;--muted:#63707c;--line:#dceaf5}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
@@ -69,6 +73,7 @@ form.card{flex-direction:column;min-height:0}form.card input{width:100%;box-sizi
   </nav>
 </header>
 <div class="safety">⚠️ تنبيه أمان: ما تحوّل أي قروش قبل ما تشوف السلعة بنفسك وتقابل البائع في مكان عام.</div>
+<div id="installbar" style="display:none;background:#fff;border-bottom:1px solid #dceaf5;padding:10px 14px;text-align:center"><button id="installbtn" class="btn small" type="button">📲 ثبّت سوقنا على تلفونك</button></div>
 <main id="app" aria-live="polite"><p class="muted center">جاري التحميل…</p></main>
 <footer>
   <p><strong>سوقنا</strong> — سوق سوداني للبيع والشراء بين الناس مباشرة.</p>
@@ -401,5 +406,6 @@ function route() {
 window.addEventListener('hashchange', route);
 route();
 </script>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){})}var deferredInstall=null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferredInstall=e;document.getElementById('installbar').style.display='block'});document.getElementById('installbtn').addEventListener('click',async function(){if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;document.getElementById('installbar').style.display='none'});window.addEventListener('appinstalled',function(){document.getElementById('installbar').style.display='none'});</script>
 </body>
 </html>
