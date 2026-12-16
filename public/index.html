@@ -323,13 +323,14 @@ function admin() {
     const headers = { authorization: 'Bearer ' + sessionStorage.getItem('souqna_admin') };
     box.innerHTML = '<p class="muted center">جاري التحميل…</p>';
     try {
-      const [pending, approved, rejected, reports] = await Promise.all([
+      const [pending, approved, rejected, reports, stats] = await Promise.all([
         api('/api/admin/listings?status=pending', { headers }),
         api('/api/admin/listings?status=approved', { headers }),
         api('/api/admin/listings?status=rejected', { headers }),
-        api('/api/admin/reports', { headers })
+        api('/api/admin/reports', { headers }),
+        api('/api/admin/stats', { headers }).catch(() => null)
       ]);
-      box.innerHTML = `<h2>⏳ إعلانات بانتظار المراجعة (${pending.listings.length})</h2>` +
+      box.innerHTML = (stats ? `<h2>📊 زوار الموقع</h2><div class="admin-item"><strong>اليوم: ${stats.today}</strong> · الإجمالي: ${stats.total}<br><span class="muted">آخر 7 أيام: ${(stats.daily||[]).map(d => esc(d.day) + ': ' + d.n).join(' · ') || 'لسه ما في زيارات'}</span><br><span class="muted">أكتر صفحات: ${(stats.top_paths||[]).map(d => esc(d.path) + ' (' + d.n + ')').join(' · ') || '—'}</span>${(stats.top_referrers||[]).length ? '<br><span class="muted">جو من: ' + stats.top_referrers.map(d => esc(d.referrer) + ' (' + d.n + ')').join(' · ') + '</span>' : ''}</div>` : '') + `<h2>⏳ إعلانات بانتظار المراجعة (${pending.listings.length})</h2>` +
         (pending.listings.length ? pending.listings.map(l => `<div class="admin-item">
           <strong>${esc(l.title)}</strong> — ${money(l.price)} · 📍 ${esc(l.city)} · ${catName(l.category)}<br>
           <span class="muted">${esc(l.description)}</span><br>
@@ -459,7 +460,16 @@ async function sellerStore(id){
   }catch(e){app.innerHTML='<p class="center">⚠️ '+esc(e.message)+'</p>'}
 }
 
+function trackVisit() {
+  if ((location.hash || '').startsWith('#/admin')) return;
+  try {
+    const data = JSON.stringify({ path: location.pathname + location.hash, referrer: document.referrer || '' });
+    if (navigator.sendBeacon) navigator.sendBeacon('/api/visit', new Blob([data], { type: 'application/json' }));
+    else fetch('/api/visit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: data, keepalive: true }).catch(() => {});
+  } catch {}
+}
 function route() {
+  trackVisit();
   const hash = location.hash || '#/';
   const m = hash.match(/^#\/listing\/(\d+)$/);
   if (m) return detail(m[1]);
