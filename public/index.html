@@ -167,7 +167,7 @@ async function home() {
       const { listings } = await api('/api/listings?' + p);
       box.innerHTML = listings.length ? `<div class="grid">${listings.map(card).join('')}</div>`
         : '<p class="center muted">ما في إعلانات مطابقة. جرّب كلمة تانية، أو كن أول من ينشر في القسم ده.</p>';
-      bindFavs(box);
+            bindFavs(box);
     } catch (e) { box.innerHTML = `<p class="center">⚠️ ${esc(e.message)}</p>`; }
   }
   let timer;
@@ -338,6 +338,7 @@ function admin() {
           <div class="row" style="margin-top:10px">
             <button class="btn" data-approve="${l.id}">✔ اعتماد ونشر</button>
             <button class="btn red" data-reject="${l.id}">✖ رفض</button>
+            <button class="btn ghost" data-edit-price="${l.id}" data-price="${l.price}">✏️ عدّل السعر</button>
             <button class="btn red" data-delete="${l.id}" data-title="${esc(l.title)}">🗑️ حذف نهائي</button>
           </div></div>`).join('') : '<p class="muted">ما في إعلانات منتظرة. 🎉</p>') +
         `<h2>⭐ الإعلانات المنشورة والتمييز (${approved.listings.length})</h2>` +
@@ -348,6 +349,7 @@ function admin() {
           <div class="row" style="margin-top:10px">
             ${feat ? `<button class="btn ghost" data-unfeature="${l.id}">إلغاء التمييز</button>`
                    : `<button class="btn" data-feature="${l.id}">⭐ ميّز 7 أيام</button>`}
+            <button class="btn ghost" data-edit-price="${l.id}" data-price="${l.price}">✏️ عدّل السعر</button>
             <button class="btn ghost" data-share="${l.id}" data-title="${esc(l.title)}" data-price="${l.price}" data-city="${esc(l.city)}">🔗 شارك</button>
             <button class="btn red" data-delete="${l.id}" data-title="${esc(l.title)}">🗑️ حذف</button>
           </div></div>`; }).join('') : '<p class="muted">ما في إعلانات منشورة.</p>') +
@@ -369,6 +371,18 @@ function admin() {
         try {
           await api(`/api/admin/listings/${id}/${action}`, { method: 'POST', headers });
           toast(action === 'feature' ? 'بقى إعلان مميز ⭐' : 'اتلغى التمييز');
+          loadAdmin();
+        } catch (err) { toast(err.message); }
+      });
+            box.querySelectorAll('[data-edit-price]').forEach(b => b.onclick = async () => {
+        const input = prompt('اكتب السعر الجديد بالجنيه (أرقام بس، مثال: 250000)', b.dataset.price);
+        if (input === null) return;
+        const price = Math.round(Number(String(input).replace(/[^\d]/g, '')));
+        if (!price || price <= 0) { toast('السعر غير صحيح، اكتبه رقم أكبر من صفر'); return; }
+        if (!confirm('تأكد: السعر الجديد حيكون ' + price.toLocaleString('en-US') + ' جنيه؟')) return;
+        try {
+          await api(`/api/admin/listings/${b.dataset.editPrice}/edit-price`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ price }) });
+          toast('اتعدل السعر ✅');
           loadAdmin();
         } catch (err) { toast(err.message); }
       });
