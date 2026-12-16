@@ -49,6 +49,7 @@ async function ensureSchema(env){
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sellers (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,whatsapp TEXT NOT NULL UNIQUE,pin_hash TEXT NOT NULL,salt TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY,seller_id INTEGER NOT NULL,expires_at TEXT NOT NULL)").run();
   try{await env.DB.prepare('ALTER TABLE listings ADD COLUMN seller_id INTEGER').run()}catch{}
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT NULL,referrer TEXT NOT NULL DEFAULT '',user_agent TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
 }
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function sha(text){return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))}
@@ -239,6 +240,26 @@ async function serveImage(env, key) {
   return new Response(bytes, { headers: headers(row.content_type) });
 }
 
+// إحصائيات زوار خفيفة بدون حفظ IP
+async function trackVisit(request, env) {
+  await ensureSchema(env);
+  let body; try { body = await request.json(); } catch { body = {}; }
+  let path = String(body.path || '/').slice(0, 200);
+  if (!path.startsWith('/')) path = '/' + path;
+  let referrer = '';
+  try { referrer = body.referrer ? new URL(String(body.referrer)).host.slice(0, 100) : ''; } catch {}
+  const ua = String(request.headers.get('user-agent') || '').slice(0, 200);
+  await env.DB.prepare('INSERT INTO visits (path,referrer,user_agent) VALUES (?,?,?)').bind(path, referrer, ua).run();
+  return json({ ok: true }, 201);
+}
+async function adminStats(env) {
+  const totals = (await env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN date(created_at,'+2 hours')=date('now','+2 hours') THEN 1 ELSE 0 END),0) AS today FROM visits").all()).results[0] || { total: 0, today: 0 };
+  const daily = (await env.DB.prepare("SELECT date(created_at,'+2 hours') AS day, COUNT(*) AS n FROM visits WHERE created_at >= datetime('now','-6 days') GROUP BY day ORDER BY day").all()).results;
+  const top_paths = (await env.DB.prepare('SELECT path, COUNT(*) AS n FROM visits GROUP BY path ORDER BY n DESC LIMIT 10').all()).results;
+  const top_referrers = (await env.DB.prepare("SELECT referrer, COUNT(*) AS n FROM visits WHERE referrer<>'' GROUP BY referrer ORDER BY n DESC LIMIT 10").all()).results;
+  return json({ total: totals.total || 0, today: totals.today || 0, daily, top_paths, top_referrers });
+}
+
 async function admin(request, env, parts) {
   await ensureSchema(env);
   if (!env.ADMIN_TOKEN) return err('لوحة الإدارة غير مفعّلة: عيّن ADMIN_TOKEN في إعدادات Cloudflare', 501);
@@ -250,6 +271,7 @@ async function admin(request, env, parts) {
     ).bind(['pending','approved','rejected'].includes(status) ? status : 'pending').all();
     return json({ listings: results });
   }
+  if (request.method === 'GET' && parts[1] === 'stats') return adminStats(env);
   if (request.method === 'GET' && parts[1] === 'reports') {
     const { results } = await env.DB.prepare(
       `SELECT r.id,r.listing_id,r.reason,r.details,r.status,r.created_at,l.title AS listing_title
@@ -302,6 +324,7 @@ export async function onRequest(context) {
   const parts = new URL(request.url).pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
   try {
     if (parts[0] === 'health') return json({ ok: true, site: env.SITE_NAME || 'سوقنا' });
+    if (parts[0] === 'visit' && request.method === 'POST') return trackVisit(request, env);
     if (parts[0] === 'admin') return admin(request, env, parts);
     if (parts[0] === 'auth') return auth(request, env, parts);
     if (parts[0] === 'sellers' && /^\d+$/.test(parts[1] || '') && request.method === 'GET') return sellerPage(env, Number(parts[1]));
