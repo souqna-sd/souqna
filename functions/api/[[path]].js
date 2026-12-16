@@ -257,7 +257,7 @@ async function admin(request, env, parts) {
     ).all();
     return json({ reports: results });
   }
-  const m = parts[1] === 'listings' && /^(\d+)$/.test(parts[2] || '') && ['approve','reject','feature','unfeature','delete'].includes(parts[3]);
+  const m = parts[1] === 'listings' && /^(\d+)$/.test(parts[2] || '') && ['approve','reject','feature','unfeature','delete','edit-price'].includes(parts[3]);
   if (request.method === 'POST' && m && (parts[3] === 'feature' || parts[3] === 'unfeature')) {
     const days = Math.min(90, Math.max(1, parseInt(new URL(request.url).searchParams.get('days') || '7', 10) || 7));
     await env.DB.prepare(parts[3] === 'feature'
@@ -265,6 +265,16 @@ async function admin(request, env, parts) {
       : 'UPDATE listings SET featured_until=NULL WHERE id=?')
       .bind(...(parts[3] === 'feature' ? [days, Number(parts[2])] : [Number(parts[2])])).run();
     return json({ ok: true, featured: parts[3] === 'feature', days });
+  }
+  if (request.method === 'POST' && m && parts[3] === 'edit-price') {
+    const id = Number(parts[2]);
+    let body; try { body = await request.json(); } catch { return err('بيانات غير صحيحة'); }
+    const price = Math.round(Number(String(body.price ?? '').replace(/[^\d.]/g, '')));
+    if (!Number.isFinite(price) || price <= 0 || price > 100000000000) return err('السعر غير صحيح، اكتبه رقم أكبر من صفر');
+    const row = await env.DB.prepare('SELECT id FROM listings WHERE id=?').bind(id).first();
+    if (!row) return err('الإعلان غير موجود', 404);
+    await env.DB.prepare('UPDATE listings SET price=? WHERE id=?').bind(price, id).run();
+    return json({ ok: true, id, price });
   }
   if (request.method === 'POST' && m && parts[3] === 'delete') {
     const id = Number(parts[2]);
