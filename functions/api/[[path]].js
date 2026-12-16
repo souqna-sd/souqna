@@ -99,7 +99,7 @@ async function sellerPage(env,id){
   await ensureSchema(env);
   const seller=await env.DB.prepare('SELECT id,name,whatsapp,created_at FROM sellers WHERE id=?').bind(id).first();
   if(!seller)return err('المتجر غير موجود',404);
-  const {results}=await env.DB.prepare(`SELECT ${PUBLIC_FIELDS} FROM listings WHERE seller_id=? AND status='approved' ORDER BY created_at DESC`).bind(id).all();
+  const {results}=await env.DB.prepare(`SELECT ${PUBLIC_FIELDS} FROM listings WHERE seller_id=? AND status='approved' AND (is_demo IS NULL OR is_demo=0) ORDER BY created_at DESC`).bind(id).all();
   return json({seller,listings:results});
 }
 async function myListings(request,env){
@@ -112,7 +112,7 @@ async function myListings(request,env){
 async function listListings(request, env) {
   await ensureSchema(env);
   const u = new URL(request.url);
-  const where = ["status='approved'"], args = [];
+  const where = ["status='approved'", "(is_demo IS NULL OR is_demo=0)"], args = [];
   const cat = u.searchParams.get('category');
   if (cat && CATEGORIES.includes(cat)) { where.push('category=?'); args.push(cat); }
   const city = u.searchParams.get('city');
@@ -136,7 +136,7 @@ async function getListing(request, env, id) {
   const row = await env.DB.prepare(
     `SELECT ${PUBLIC_FIELDS},status FROM listings WHERE id=?`
   ).bind(id).first();
-  if (!row || (row.status !== 'approved' && !admin)) return err('الإعلان غير موجود', 404);
+  if (!row || ((row.status !== 'approved' || row.is_demo) && !admin)) return err('الإعلان غير موجود', 404);
   return json({ listing: row });
 }
 
