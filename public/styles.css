@@ -39,3 +39,19 @@ footer{text-align:center;padding:24px 14px;border-top:1px solid var(--line);back
 @media(min-width:700px){.search{grid-template-columns:2fr 1fr 1fr 1fr}.filters{grid-template-columns:1fr 1fr}.card>a{flex-basis:190px}.card img,.ph{width:190px;min-height:140px}}
 .badge.featured{background:#fff3d6;color:#8a5a00;font-weight:800}.card:has(.badge.featured){background:#fffdf4}
 form.card{flex-direction:column;min-height:0}form.card input{width:100%;box-sizing:border-box}
+.card .thumb{position:relative;display:block}
+.img-count{position:absolute;bottom:8px;inset-inline-start:8px;background:rgba(27,43,63,.82);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;z-index:2}
+.gallery{position:relative}
+.gallery #galleryMain{cursor:zoom-in}
+.gallery-thumbs{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 2px;scrollbar-width:none}
+.gallery-thumbs img{width:72px;height:56px;min-height:0;object-fit:cover;border-radius:10px;cursor:pointer;opacity:.55;border:3px solid transparent;flex:0 0 auto}
+.gallery-thumbs img.active{opacity:1;border-color:var(--green)}
+.lightbox{position:fixed;inset:0;background:rgba(8,15,22,.96);z-index:100;display:flex;align-items:center;justify-content:center}
+.lightbox .lb-img{max-width:100vw;max-height:82vh;object-fit:contain}
+.lb-close{position:absolute;top:14px;inset-inline-end:14px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:20px;cursor:pointer;z-index:3}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:30px;line-height:1;cursor:pointer;z-index:3}
+.lb-prev{inset-inline-start:10px}.lb-next{inset-inline-end:10px}
+.lb-bar{position:absolute;bottom:12px;inset-inline:0;display:flex;flex-direction:column;align-items:center;gap:8px;color:#fff;font-weight:700}
+.lb-thumbs{display:flex;gap:6px;overflow-x:auto;max-width:96vw;padding:2px}
+.lb-thumbs img{width:56px;height:44px;object-fit:cover;border-radius:8px;cursor:pointer;opacity:.5;border:2px solid transparent;flex:0 0 auto}
+.lb-thumbs img.active{opacity:1;border-color:#fff}

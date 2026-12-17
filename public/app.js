@@ -13,6 +13,45 @@ const money = n => Number(n || 0).toLocaleString('en-US') + ' جنيه';
 const favs = () => JSON.parse(localStorage.getItem('souqna_favs') || '[]');
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); }
 const listingUrl = id => location.origin + '/#/listing/' + id;
+const listingImages = l => (Array.isArray(l.images) && l.images.length ? l.images : (l.image_url ? [l.image_url] : [])).slice(0, 6);
+// عارض صور ملء الشاشة: أسهم، سحب بالإصبع، مصغرات، وزر إغلاق
+function openLightbox(images, start = 0) {
+  let i = Math.min(Math.max(start, 0), images.length - 1);
+  const box = document.createElement('div');
+  box.className = 'lightbox';
+  box.innerHTML = `<button class="lb-close" aria-label="إغلاق">✕</button>
+    <img class="lb-img" alt="">
+    ${images.length > 1 ? '<button class="lb-nav lb-prev" aria-label="الصورة السابقة">›</button><button class="lb-nav lb-next" aria-label="الصورة التالية">‹</button>' : ''}
+    <div class="lb-bar"><span class="lb-count"></span>
+    ${images.length > 1 ? '<span class="lb-thumbs">' + images.map((u, n) => `<img src="${esc(u)}" data-lb-thumb="${n}" alt="">`).join('') + '</span>' : ''}</div>`;
+  document.body.appendChild(box);
+  document.body.style.overflow = 'hidden';
+  const img = box.querySelector('.lb-img'), count = box.querySelector('.lb-count');
+  function show(n) {
+    i = (n + images.length) % images.length;
+    img.src = images[i];
+    count.textContent = (i + 1) + ' / ' + images.length;
+    box.querySelectorAll('[data-lb-thumb]').forEach((t, n2) => t.classList.toggle('active', n2 === i));
+  }
+  function close() { box.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); window.removeEventListener('hashchange', close); }
+  function onKey(e) { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') show(i + 1); else if (e.key === 'ArrowRight') show(i - 1); }
+  box.querySelector('.lb-close').onclick = close;
+  box.onclick = e => { if (e.target === box) close(); };
+  const prev = box.querySelector('.lb-prev'), next = box.querySelector('.lb-next');
+  if (prev) prev.onclick = () => show(i - 1);
+  if (next) next.onclick = () => show(i + 1);
+  box.querySelectorAll('[data-lb-thumb]').forEach(t => t.onclick = () => show(Number(t.dataset.lbThumb)));
+  let tx = null;
+  box.addEventListener('touchstart', e => { tx = e.changedTouches[0].clientX; }, { passive: true });
+  box.addEventListener('touchend', e => {
+    if (tx === null || images.length < 2) return;
+    const dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (Math.abs(dx) > 40) show(dx < 0 ? i + 1 : i - 1);
+  }, { passive: true });
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', close);
+  show(i);
+}
 async function shareListing(l) {
   const url = listingUrl(l.id);
   const text = l.title + ' — ' + money(l.price) + ' · ' + l.city + '\nشوفو في سوقنا: ' + url;
@@ -35,8 +74,9 @@ function timeAgo(ts) {
 }
 function card(l) {
   const fav = favs().includes(l.id);
+  const imgs = listingImages(l);
   return `<article class="card">
-    <a href="#/listing/${l.id}">${l.image_url ? `<img loading="lazy" src="${esc(l.image_url)}" alt="">` : `<div class="ph">${catIcon(l.category)}</div>`}</a>
+    <a class="thumb" href="#/listing/${l.id}">${imgs.length ? `<img loading="lazy" src="${esc(imgs[0])}" alt="">` : `<div class="ph">${catIcon(l.category)}</div>`}${imgs.length > 1 ? `<span class="img-count">📷 ${imgs.length}</span>` : ''}</a>
     <div class="body">
       <a href="#/listing/${l.id}"><strong>${esc(l.title)}</strong></a>
       <span class="price">${money(l.price)}</span>
@@ -108,8 +148,14 @@ async function detail(id) {
   try {
     const { listing: l } = await api('/api/listings/' + id);
     const wa = `https://wa.me/${l.whatsapp}?text=${encodeURIComponent('سلام، شفت إعلانك في سوقنا: ' + l.title + '، هل لسه متوفر؟')}`;
+    const imgs = listingImages(l);
     app.innerHTML = `<article class="detail">
-      ${l.image_url ? `<img src="${esc(l.image_url)}" alt="">` : `<div class="ph">${catIcon(l.category)}</div>`}
+      ${imgs.length ? `<div class="gallery">
+        <img id="galleryMain" src="${esc(imgs[0])}" alt="" title="اضغط للتكبير">
+        ${imgs.length > 1 ? `<span class="img-count" id="galleryCount">📷 1 / ${imgs.length}</span>
+        <div class="gallery-thumbs">${imgs.map((u, n) => `<img src="${esc(u)}" data-gallery-thumb="${n}" class="${n === 0 ? 'active' : ''}" alt="">`).join('')}</div>
+        <p class="muted center" style="margin:6px 0 0">اضغط الصورة للتكبير وتصفح كل الصور 👆</p>` : '<p class="muted center" style="margin:6px 0 0">اضغط الصورة للتكبير 👆</p>'}
+      </div>` : `<div class="ph">${catIcon(l.category)}</div>`}
       <div class="body">
         <h1>${esc(l.title)}</h1>
         <p class="price" style="font-size:26px">${money(l.price)}</p>
@@ -133,6 +179,26 @@ async function detail(id) {
         </form>
       </div></article>`;
     bindFavs(app);
+    if (imgs.length) {
+      let gi = 0;
+      const main = document.getElementById('galleryMain');
+      const setGallery = n => {
+        gi = (n + imgs.length) % imgs.length;
+        main.src = imgs[gi];
+        const c = document.getElementById('galleryCount');
+        if (c) c.textContent = '📷 ' + (gi + 1) + ' / ' + imgs.length;
+        app.querySelectorAll('[data-gallery-thumb]').forEach((t, n2) => t.classList.toggle('active', n2 === gi));
+      };
+      main.onclick = () => openLightbox(imgs, gi);
+      app.querySelectorAll('[data-gallery-thumb]').forEach(t => t.onclick = () => setGallery(Number(t.dataset.galleryThumb)));
+      let gtx = null;
+      main.addEventListener('touchstart', e => { gtx = e.changedTouches[0].clientX; }, { passive: true });
+      main.addEventListener('touchend', e => {
+        if (gtx === null || imgs.length < 2) return;
+        const dx = e.changedTouches[0].clientX - gtx; gtx = null;
+        if (Math.abs(dx) > 40) setGallery(dx < 0 ? gi + 1 : gi - 1);
+      }, { passive: true });
+    }
     document.getElementById('shareBtn').onclick = () => shareListing(l);
     document.getElementById('reportBtn').onclick = () => { document.getElementById('reportForm').hidden = false; };
     document.getElementById('reportForm').onsubmit = async e => {
@@ -186,7 +252,7 @@ function post() {
     <label>وصف السلعة</label><textarea name="description" rows="5" maxlength="2000" placeholder="الحالة، الموديل، أي عيوب، مكان المعاينة…"></textarea>
     <label>اسمك *</label><input name="seller_name" required minlength="2" maxlength="60">
     <label>رقم الواتساب *</label><input name="whatsapp" required inputmode="tel" placeholder="09xxxxxxxx">
-    <label>صورة السلعة (اختياري، تُضغط تلقائياً)</label><input name="image" type="file" accept="image/*">
+    <label>صور السلعة (اختياري، حتى 6 صور، تُضغط تلقائياً)</label><input name="image" type="file" accept="image/*" multiple>
     <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
     <button class="btn" type="submit">إرسال الإعلان للمراجعة</button>
     <p class="muted" id="postMsg"></p>
@@ -196,23 +262,26 @@ function post() {
     const f = new FormData(e.target), msg = document.getElementById('postMsg');
     const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
     try {
-      let image_url = null;
-      const file = f.get('image');
-      if (file && file.size) {
-        msg.textContent = 'جاري ضغط الصورة ورفعها…';
-        const blob = await compressImage(file);
-        const up = new FormData(); up.append('image', blob, 'photo.jpg');
-        const r = await fetch('/api/upload', { method: 'POST', body: up });
-        const data = await r.json().catch(() => ({}));
-        if (r.ok) image_url = data.url;
-        else toast(data.error || 'تعذر رفع الصورة، سيُنشر الإعلان بدونها');
+      const images = [];
+      const files = f.getAll('image').filter(x => x && x.size).slice(0, 6);
+      let failed = 0;
+      for (let n = 0; n < files.length; n++) {
+        msg.textContent = 'جاري ضغط ورفع الصورة ' + (n + 1) + ' من ' + files.length + '…';
+        try {
+          const blob = await compressImage(files[n]);
+          const up = new FormData(); up.append('image', blob, 'photo.jpg');
+          const r = await fetch('/api/upload', { method: 'POST', body: up });
+          const data = await r.json().catch(() => ({}));
+          if (r.ok && data.url) images.push(data.url); else failed++;
+        } catch { failed++; }
       }
+      if (failed) toast('في ' + failed + ' صورة ما اترفعت، الإعلان حيصل بالباقي');
       msg.textContent = 'جاري إرسال الإعلان…';
       const r = await api('/api/listings', { method: 'POST', body: JSON.stringify({
         title: f.get('title'), category: f.get('category'), city: f.get('city'),
         price: Number(f.get('price')), description: f.get('description'),
         seller_name: f.get('seller_name'), whatsapp: f.get('whatsapp'),
-        image_url, website: f.get('website') }) });
+        image_url: images[0] || null, images, website: f.get('website') }) });
       app.innerHTML = `<div class="detail"><div class="body center">
         <h1>✅ وصلنا إعلانك</h1><p>${esc(r.message)}</p>
         <p><a class="btn" href="#/">تصفح الإعلانات</a></p></div></div>`;
@@ -252,7 +321,7 @@ function admin() {
           <strong>${esc(l.title)}</strong> — ${money(l.price)} · 📍 ${esc(l.city)} · ${catName(l.category)}<br>
           <span class="muted">${esc(l.description)}</span><br>
           البائع: ${esc(l.seller_name)} · واتساب: <a target="_blank" rel="noopener" href="https://wa.me/${esc(l.whatsapp)}">${esc(l.whatsapp)}</a>
-          ${l.image_url ? `<br><img src="${esc(l.image_url)}" style="max-width:220px;border-radius:10px;margin-top:8px" alt="">` : ''}
+          ${listingImages(l).length ? '<br>' + listingImages(l).map(u => `<img src="${esc(u)}" style="width:100px;height:80px;object-fit:cover;border-radius:10px;margin:8px 4px 0" alt="">`).join('') : ''}
           <div class="row" style="margin-top:10px">
             <button class="btn" data-approve="${l.id}">✔ اعتماد ونشر</button>
             <button class="btn red" data-reject="${l.id}">✖ رفض</button>
