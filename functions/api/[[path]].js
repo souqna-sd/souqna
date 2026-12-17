@@ -26,7 +26,18 @@ function isAdmin(request, env) {
   return diff === 0;
 }
 
-const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,is_demo,is_verified_seller,created_at,featured_until,seller_id';
+const PUBLIC_FIELDS = 'id,title,category,city,price,description,seller_name,whatsapp,image_url,images,is_demo,is_verified_seller,created_at,featured_until,seller_id';
+
+// صور الإعلان: عمود images JSON (حتى 6)، والإعلانات القديمة بصورة واحدة ترجع [image_url]
+function withImages(row) {
+  if (!row) return row;
+  let imgs = [];
+  try { const v = Array.isArray(row.images) ? row.images : JSON.parse(row.images || '[]'); if (Array.isArray(v)) imgs = v.filter(u => typeof u === 'string' && u.startsWith('/api/images/')).slice(0, 6); } catch {}
+  if (!imgs.length && row.image_url) imgs = [row.image_url];
+  row.images = imgs;
+  return row;
+}
+const withImagesAll = rows => rows.map(withImages);
 
 // إشعار تلغرام لصاحب الموقع عند وصول إعلان أو بلاغ جديد.
 // يحتاج سرّين في إعدادات Cloudflare: TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID.
@@ -49,6 +60,7 @@ async function ensureSchema(env){
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sellers (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,whatsapp TEXT NOT NULL UNIQUE,pin_hash TEXT NOT NULL,salt TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY,seller_id INTEGER NOT NULL,expires_at TEXT NOT NULL)").run();
   try{await env.DB.prepare('ALTER TABLE listings ADD COLUMN seller_id INTEGER').run()}catch{}
+  try{await env.DB.prepare('ALTER TABLE listings ADD COLUMN images TEXT').run()}catch{}
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT NULL,referrer TEXT NOT NULL DEFAULT '',user_agent TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
   // نقلة مرة واحدة (2026-12-16): القمصان والفضة كانت تحت «أخرى» قبل وجود قسميها
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)").run();
@@ -109,13 +121,13 @@ async function sellerPage(env,id){
   const seller=await env.DB.prepare('SELECT id,name,whatsapp,created_at FROM sellers WHERE id=?').bind(id).first();
   if(!seller)return err('المتجر غير موجود',404);
   const {results}=await env.DB.prepare(`SELECT ${PUBLIC_FIELDS} FROM listings WHERE seller_id=? AND status='approved' AND (is_demo IS NULL OR is_demo=0) ORDER BY created_at DESC`).bind(id).all();
-  return json({seller,listings:results});
+  return json({seller,listings:withImagesAll(results)});
 }
 async function myListings(request,env){
   const seller=await currentSeller(request,env);
   if(!seller)return err('سجل دخولك أولاً',401);
   const {results}=await env.DB.prepare(`SELECT ${PUBLIC_FIELDS},status FROM listings WHERE seller_id=? ORDER BY created_at DESC`).bind(seller.id).all();
-  return json({seller,listings:results});
+  return json({seller,listings:withImagesAll(results)});
 }
 
 async function listListings(request, env) {
@@ -136,7 +148,7 @@ async function listListings(request, env) {
   const { results } = await env.DB.prepare(
     `SELECT ${PUBLIC_FIELDS} FROM listings WHERE ${where.join(' AND ')} ORDER BY (featured_until IS NOT NULL AND featured_until > datetime('now')) DESC, created_at DESC, id DESC LIMIT ?`
   ).bind(...args, limit).all();
-  return json({ listings: results });
+  return json({ listings: withImagesAll(results) });
 }
 
 async function getListing(request, env, id) {
@@ -146,7 +158,7 @@ async function getListing(request, env, id) {
     `SELECT ${PUBLIC_FIELDS},status FROM listings WHERE id=?`
   ).bind(id).first();
   if (!row || ((row.status !== 'approved' || row.is_demo) && !admin)) return err('الإعلان غير موجود', 404);
-  return json({ listing: row });
+  return json({ listing: withImages(row) });
 }
 
 async function createListing(request, env, ctx) {
@@ -162,7 +174,19 @@ async function createListing(request, env, ctx) {
   const account = await currentSeller(request, env);
   const seller = account ? account.name : String(body.seller_name || '').trim();
   const whatsapp = account ? account.whatsapp : normalizeWhatsapp(body.whatsapp);
-  const imageUrl = body.image_url ? String(body.image_url).slice(0, 500) : null;
+  let images = [];
+  if (body.images !== undefined) {
+    if (!Array.isArray(body.images)) return err('رابط صورة غير صحيح');
+    if (body.images.length > 6) return err('أقصى عدد صور 6');
+    for (const u of body.images) {
+      const url = String(u || '').slice(0, 500);
+      if (!url.startsWith('/api/images/')) return err('رابط صورة غير صحيح');
+      if (!images.includes(url)) images.push(url);
+    }
+  }
+  let imageUrl = body.image_url ? String(body.image_url).slice(0, 500) : null;
+  if (images.length) imageUrl = images[0];
+  else if (imageUrl) images = [imageUrl];
   if (title.length < 5 || title.length > 120) return err('العنوان لازم يكون بين 5 و120 حرف');
   if (!CATEGORIES.includes(category)) return err('اختر قسم صحيح');
   if (!city || city.length > 40) return err('اختر المدينة');
@@ -172,9 +196,9 @@ async function createListing(request, env, ctx) {
   if (!validWhatsapp(whatsapp)) return err('رقم الواتساب غير صحيح، اكتبه بصيغة 09xxxxxxxx');
   if (imageUrl && !imageUrl.startsWith('/api/images/')) return err('رابط الصورة غير صحيح');
   const res = await env.DB.prepare(
-    `INSERT INTO listings (title,category,city,price,description,seller_name,whatsapp,image_url,status,seller_id)
-     VALUES (?,?,?,?,?,?,?,?,'pending',?)`
-  ).bind(title, category, city, price, description, seller, whatsapp, imageUrl, account ? account.id : null).run();
+    `INSERT INTO listings (title,category,city,price,description,seller_name,whatsapp,image_url,images,status,seller_id)
+     VALUES (?,?,?,?,?,?,?,?,?,'pending',?)`
+  ).bind(title, category, city, price, description, seller, whatsapp, imageUrl, images.length ? JSON.stringify(images) : null, account ? account.id : null).run();
   const origin = env.SITE_URL || 'https://souqna-three.vercel.app';
   const note = notifyTelegram(env,
     `📢 إعلان جديد بانتظار المراجعة في سوقنا\n\n${title}\n💰 ${price.toLocaleString('en-US')} جنيه · 📍 ${city}\n👤 ${seller} · واتساب ${whatsapp}\n\nراجعه واعتمده من هنا:\n${origin}/#/admin`);
@@ -277,7 +301,7 @@ async function admin(request, env, parts) {
     const { results } = await env.DB.prepare(
       `SELECT ${PUBLIC_FIELDS},status FROM listings WHERE status=? ORDER BY created_at DESC LIMIT 100`
     ).bind(['pending','approved','rejected'].includes(status) ? status : 'pending').all();
-    return json({ listings: results });
+    return json({ listings: withImagesAll(results) });
   }
   if (request.method === 'GET' && parts[1] === 'stats') return adminStats(env);
   if (request.method === 'GET' && parts[1] === 'reports') {
@@ -308,12 +332,12 @@ async function admin(request, env, parts) {
   }
   if (request.method === 'POST' && m && parts[3] === 'delete') {
     const id = Number(parts[2]);
-    const row = await env.DB.prepare('SELECT image_url FROM listings WHERE id=?').bind(id).first();
+    const row = await env.DB.prepare('SELECT image_url,images FROM listings WHERE id=?').bind(id).first();
     if (!row) return err('الإعلان غير موجود', 404);
     await env.DB.prepare('DELETE FROM reports WHERE listing_id=?').bind(id).run();
     await env.DB.prepare('DELETE FROM listings WHERE id=?').bind(id).run();
-    if (row.image_url && row.image_url.startsWith('/api/images/')) {
-      await env.DB.prepare('DELETE FROM images WHERE key=?').bind(row.image_url.replace('/api/images/','')).run();
+    for (const url of withImages(row).images) {
+      await env.DB.prepare('DELETE FROM images WHERE key=?').bind(url.replace('/api/images/','')).run();
     }
     return json({ ok: true, deleted: true });
   }
