@@ -1,5 +1,5 @@
 // سوقنا API — Cloudflare Pages Functions + D1 (الصور المضغوطة تُحفظ في D1، وR2 اختياري لاحقاً)
-export const CATEGORIES = ['cars','phones','realestate','furniture','electronics','jobs','services','animals','other'];
+export const CATEGORIES = ['cars','phones','realestate','furniture','electronics','clothes','jewelry','jobs','services','animals','other'];
 export const CITIES = ['الخرطوم','أم درمان','بحري','بورتسودان','ود مدني','الأبيض','كسلا','القضارف','نيالا','الفاشر','عطبرة','دنقلا','سنار','كوستي','أخرى'];
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -50,6 +50,14 @@ async function ensureSchema(env){
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY,seller_id INTEGER NOT NULL,expires_at TEXT NOT NULL)").run();
   try{await env.DB.prepare('ALTER TABLE listings ADD COLUMN seller_id INTEGER').run()}catch{}
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT NULL,referrer TEXT NOT NULL DEFAULT '',user_agent TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+  // نقلة مرة واحدة (2026-12-16): القمصان والفضة كانت تحت «أخرى» قبل وجود قسميها
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)").run();
+  const moved = await env.DB.prepare("SELECT name FROM migrations WHERE name='clothes-jewelry-2026-12-16'").first();
+  if (!moved) {
+    await env.DB.prepare("UPDATE listings SET category='clothes' WHERE id IN (17,18,19,20,21) AND category='other'").run();
+    await env.DB.prepare("UPDATE listings SET category='jewelry' WHERE id IN (14,22) AND category='other'").run();
+    await env.DB.prepare("INSERT INTO migrations (name) VALUES ('clothes-jewelry-2026-12-16')").run();
+  }
 }
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function sha(text){return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))}
