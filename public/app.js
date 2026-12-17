@@ -349,21 +349,28 @@ async function account(){
   }
   app.innerHTML=`<section class="hero"><h1>حساب البائع 🏪</h1><p>اعمل حسابك برقم الواتساب ورقم سري، وخلي منتجاتك كلها في خانة واحدة</p></section>
   <form id="authForm" class="card" style="margin-top:14px">
-    <label>اسم المتجر أو البائع (للحساب الجديد)</label><input name="name" maxlength="60" placeholder="مثال: تيمو سيلفر">
+    <label>اسم المتجر أو البائع *</label><input name="name" required maxlength="60" placeholder="مثال: تيمو سيلفر">
     <label>رقم الواتساب *</label><input name="whatsapp" required inputmode="tel" placeholder="09xxxxxxxx">
     <label>الرقم السري (4-8 أرقام) *</label><input name="pin" required inputmode="numeric" type="password" minlength="4" maxlength="8" placeholder="••••">
-    <p class="row"><button class="btn" type="submit" data-mode="register">اعمل حساب جديد</button><button class="btn ghost" type="submit" data-mode="login">عندي حساب، دخول</button></p>
+    <p id="authError" role="alert" hidden style="background:#fdecec;color:#b3261e;border:1px solid #f5c6c6;border-radius:12px;padding:10px 14px;font-weight:700"></p>
+    <p><button class="btn" type="submit" data-mode="register" style="width:100%;padding:16px;font-size:18px">اعمل حساب جديد</button></p>
+    <p class="center"><button type="submit" data-mode="login" formnovalidate style="background:none;border:0;padding:4px;font:inherit;font-size:14px;color:var(--green);text-decoration:underline;cursor:pointer">عندي حساب، دخول</button></p>
     <p class="muted">ما بنحتاج إيميل. احفظ رقمك السري، هو مفتاح حسابك.</p>
   </form>`;
   let mode='register';
   app.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>mode=b.dataset.mode);
   document.getElementById('authForm').onsubmit=async e=>{
     e.preventDefault();const f=new FormData(e.target);
+    const errBox=document.getElementById('authError');
+    const showError=msg=>{errBox.textContent='⚠️ '+msg;errBox.hidden=false};
+    errBox.hidden=true;errBox.textContent='';
+    if(mode==='register'&&!String(f.get('name')||'').trim()){showError('اكتب اسم المتجر أو البائع عشان تعمل حساب جديد');e.target.elements.name.focus();return}
+    const btns=[...e.target.querySelectorAll('[data-mode]')];btns.forEach(b=>b.disabled=true);
     try{
       const d=await api('/api/auth/'+mode,{method:'POST',body:JSON.stringify({name:f.get('name'),whatsapp:f.get('whatsapp'),pin:f.get('pin')})});
       localStorage.setItem('souqna_seller_token',d.token);localStorage.setItem('souqna_seller',JSON.stringify(d.seller));
       toast(mode==='register'?'اتعمل حسابك ✅':'أهلاً بيك تاني ✅');account();
-    }catch(err){toast(err.message)}
+    }catch(err){showError(err.message);btns.forEach(b=>b.disabled=false)}
   };
 }
 async function sellerStore(id){
